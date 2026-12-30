@@ -43,7 +43,13 @@ func nap(_ seconds: Double) async { try? await Task.sleep(nanoseconds: UInt64(se
         print(name, right ? "is right again after \(String(format: "%.1f", time)) s" : "stays magnified")
         good = good && right
     }
-    return good
+    // Whoever zooms by hand, and not right after folding, keeps what it is.
+    await nap(3.2)
+    guard await p.magnify() else { print("could not be magnified"); return false }
+    await nap(2)
+    let kept = await p.scale() > 1.1
+    print(kept ? "zoomed by hand it stays" : "takes back what was zoomed by hand")
+    return good && kept
 }
 
 final class Scene: UIResponder, UIWindowSceneDelegate {

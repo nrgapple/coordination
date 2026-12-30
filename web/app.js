@@ -495,6 +495,7 @@ function fit() {
   tree.style.marginRight = z === 1 ? "" : `${tree.offsetWidth * (z - 1)}px`
   tree.style.marginBottom = z === 1 ? "" : `${tree.offsetHeight * (z - 1)}px`
 }
+const outer = e => e.target.closest?.("#side, #veil, [popover], #page > header, #needs, #bar, #filters, #everything")     // what is not the tree or the free space around it
 const pan = { id: null, glide: 0, still: true }, fingers = new Map()
 let pinch
 function pull(x, y) {
@@ -534,7 +535,7 @@ const both = () => (([a, b]) => [Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, (a[0
 addEventListener("pointerdown", e => {
   if (e.isPrimary) { pan.still = !halt(); fingers.clear() }   // whoever stops it with a tap means no card
   const mouse = e.pointerType === "mouse"
-  if (!across() || e.target.closest?.("#side, #veil, [popover]") || mouse && (e.button || e.target.closest?.(".card, button, a"))) return
+  if (!across() || outer(e) || mouse && (e.button || e.target.closest?.(".card, button, a"))) return
   if (!mouse) fingers.set(e.pointerId, [e.clientX, e.clientY])
   if (fingers.size < 2) return grab(e.pointerId, e.timeStamp, e.clientX, e.clientY, false)
   pan.id = null; pan.still = false
@@ -577,33 +578,39 @@ addEventListener("click", e => {   // the end of a drag opens nothing
   pan.still = true
 }, true)
 // Safari leaves the page magnified after a phone is folded or opened (382 points of page over 466 of screen), and loading it
-// again keeps that. The page does not zoom, so nobody could pinch it back either. What helps is to say its size anew, and when
-// that does not, an address it has not seen yet. Until then two fingers zoom the page as anywhere else.
-const large = () => (window.visualViewport?.scale || 1) > 1.02
-const nap = ms => new Promise(r => setTimeout(r, ms))
+// again keeps that. What helps is to say its size anew, and when that does not, an address it has not seen yet. Only then and
+// after loading: whoever makes the page larger with two fingers means it.
+const large = () => (window.visualViewport?.scale || 1) > 1.02, nap = ms => new Promise(r => setTimeout(r, ms))
+const shape = { width: 0, at: 0 }
 async function settled() {
-  const mine = settled.last = {}, view = document.querySelector("meta[name=viewport]")
+  const mine = shape.last = {}, view = document.querySelector("meta[name=viewport]"), size = "width=device-width, initial-scale=1"
   await nap(500)
-  document.body.toggleAttribute("data-large", large())
-  if (settled.last !== mine || !large() || fingers.size || !matchMedia("(pointer: coarse)").matches) return
-  view.content = "width=device-width, initial-scale=1, maximum-scale=1"
+  if (shape.last !== mine || !large() || fingers.size || !matchMedia("(pointer: coarse)").matches) return
+  view.content = `${size}, maximum-scale=1`
   await nap(300)
-  view.content = "width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no"
+  view.content = `${size}, minimum-scale=1`
   await nap(300)
-  document.body.toggleAttribute("data-large", large())
   const lately = JSON.parse(sessionStorage.getItem("fresh") || "[]").filter(t => t > Date.now() - 20000)
   if (!large() || fingers.size || lately.length > 2) return     // if it never helped, it would go on for ever
   sessionStorage.setItem("fresh", JSON.stringify([...lately, Date.now()]))
   location.replace(`${location.pathname}?${Date.now().toString(36)}${location.hash}`)
 }
+function folded() {   // the width of the page is another one. Zooming does not change it
+  const width = document.documentElement.clientWidth
+  if (width === shape.width) return
+  Object.assign(shape, { width, at: Date.now() }); settled()
+}
 if (location.search) history.replaceState(null, "", location.pathname + location.hash)
-window.visualViewport?.addEventListener("resize", settled)
-for (const kind of ["load", "pageshow"]) addEventListener(kind, settled)
-// Safari zooms the page with two fingers whatever the page says, unless it is told here. On a Mac these come from the trackpad.
+addEventListener("resize", folded)
+for (const kind of ["load", "pageshow"]) addEventListener(kind, () => { shape.width = 0; folded() })
+window.visualViewport?.addEventListener("resize", () => { if (Date.now() - shape.at < 3000) settled() })
+// Two fingers on the tree zoom only the tree, also on what is free around it. Everywhere else they zoom the page, as on any other.
+// On a Mac they come from the trackpad.
+addEventListener("touchmove", e => { if (across() && !outer(e) && e.cancelable) e.preventDefault() }, { passive: false })
 for (const kind of ["gesturestart", "gesturechange"]) addEventListener(kind, e => {
-  if (large()) return
+  if (!across() || outer(e)) return
   e.preventDefault()
-  if (fingers.size || !across()) return
+  if (fingers.size) return
   if (kind === "gesturestart") pan.pinch = [zoom, under(e.clientX, e.clientY)]
   else if (pan.pinch) enlarge(pan.pinch[0] * e.scale, e.clientX, e.clientY, pan.pinch[1])
 }, { passive: false })
