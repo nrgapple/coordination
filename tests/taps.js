@@ -37,6 +37,17 @@ setTimeout(async () => {
   await go("#needs button"); out.stuckElsewhere = q("#name").textContent + " " + !!q("#A4 .more")
   await go('[data-key="project "]'); await wait(200); out.groups = all(".group h2").map(h => h.textContent).join()
   await go('[data-key="soon orchard"]'); out.soon = location.hash
+  // The tree from left to right, and back. Only the tree may scroll by itself, and only sideways.
+  if (!narrow) {
+    location.hash = "orchard"; await wait(40)
+    const inner = () => all("#page *").filter(e => /auto|scroll/.test(getComputedStyle(e).overflowY) && e.scrollHeight > e.clientHeight + 1).map(e => e.id || e.className)
+    out.ownScroll = inner(); await go('[data-key="across"]')
+    const box = x => q(x + " > .card").getBoundingClientRect()
+    out.across = [document.body.hasAttribute("data-across"), box("#A3").left > box("#A5").right, box("#A12").left > box("#A3").right, !q("#releases").offsetParent, all(".hop").length, CHOSEN.across, inner().length].join(" ")
+    const was = !!q("#A3 .more"); await go('[data-key="A3"]'); out.acrossUnfolds = !!q("#A3 .more") !== was; await go('[data-key="A3"]')
+    location.hash = "all"; await wait(40); out.acrossAll = all(".across > .group").length
+    location.hash = "orchard"; await wait(40); await go('[data-key="across"]'); out.back = !document.body.hasAttribute("data-across") && !!q("#agents").offsetParent
+  }
   const small = all("button, nav a").filter(b => b.offsetParent && !b.classList.contains("who") && !b.classList.contains("pill") && b.getBoundingClientRect().height < 32).map(b => b.className + b.textContent.slice(0, 12))
   out.small = small.slice(0, 5); out.sideways = document.documentElement.scrollWidth - innerWidth
   document.body.innerHTML = ""; document.body.textContent = "RESULT " + JSON.stringify(out, null, 1) + JSON.stringify(copied, null, 1) + " END"

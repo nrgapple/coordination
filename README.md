@@ -4,6 +4,10 @@ One page that shows what all your coding agents are doing: who works on what, on
 
 ![The page with made-up projects](docs/page.png)
 
+On a wide screen the tree also opens from left to right over the whole page:
+
+![The same agents as a tree from left to right](docs/tree.png)
+
 | Part | What it is |
 | --- | --- |
 | `server/` | One Rust program: the page, its data (`/api/state`, `/api/log`), the MCP server (`/mcp`) and what the computers report (`/api/watch`) |

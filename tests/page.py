@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Puts the page and a state into one file that opens without the server.
 
-  tests/page.py OUT.html [STATE.json] [--at HASH] [--open KEY,KEY] [--keep KEY=VALUE,…] [--taps]
+  tests/page.py OUT.html [STATE.json] [--at HASH] [--open KEY,KEY] [--keep KEY=VALUE,…] [--slow all or log] [--taps]
 
 Without a state it is a made-up busy evening: a stuck agent, checks running, a computer that went quiet.
 HASH is what is looked at: orchard, orchard/releases, all. KEY is what is unfolded: A3, v53, history.
---keep sets what the reader chose before: finished=0, 3 or 24, subagents=0, side=open or shut.
+--keep sets what the reader chose before: finished=0, 3 or 24, subagents=0, across=1, side=open or shut.
+--slow shows the page while the server has not answered yet, for everything or for what happened.
 """
 import json
 import sys
@@ -69,6 +70,7 @@ def main():
     folded = json.dumps(args.pop(args.index('--open') + 1).split(',')) if '--open' in args else '[]'
     where = args.pop(args.index('--at') + 1) if '--at' in args else 'orchard'
     chosen = dict(pair.split('=') for pair in args.pop(args.index('--keep') + 1).split(',')) if '--keep' in args else {}
+    slow = args.pop(args.index('--slow') + 1) if '--slow' in args else ''
     out, *state = [a for a in args if not a.startswith('--')]
     state = json.loads(Path(state[0]).read_text()) if state else evening()
     state['now'] = int(time.time()) if not state.get('now') else state['now']
@@ -77,7 +79,7 @@ def main():
     body = rest[rest.index('</head>'):].replace('{{home}}', '<a href="#all">Infra</a>').replace('/icon.svg?v={{v}}', 'data:image/svg+xml,' + (WEB/'icon.svg').read_text().replace('"', "'").replace('#', '%23'))
     stub = f'''const FIXTURE = {json.dumps(state).replace("</", "<\\/")}
 const LOG = {json.dumps(log())}
-fetch = async url => new Response(JSON.stringify(url.startsWith("/api/log") ? LOG : FIXTURE), {{headers: {{etag: "x"}}}})
+fetch = async url => {json.dumps(slow)} && ({json.dumps(slow)} === "all" || url.startsWith("/api/log")) ? new Promise(() => {{}}) : new Response(JSON.stringify(url.startsWith("/api/log") ? LOG : FIXTURE), {{headers: {{etag: "x"}}}})
 const CHOSEN = {json.dumps(chosen)}
 Object.defineProperty(window, "localStorage", {{value: {{getItem: k => CHOSEN[k] ?? null, setItem: (k, v) => {{ CHOSEN[k] = v }}}}}})
 history.replaceState = () => {{}}

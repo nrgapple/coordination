@@ -66,7 +66,7 @@ small, h3, time { font-size: inherit }
 .tile.emoji { background: none; font-size: 1.2rem }
 .tile.all { background: none; color: var(--lead); font-size: 1.25rem }
 
-#page { container: page / inline-size; min-width: 0 }
+#page { container: page / inline-size; min-width: 0; overflow-x: clip }
 #page > * { width: min(100% - 2rem, 104rem); margin-inline: auto }
 header { display: flex; align-items: center; gap: .5rem; padding: .7rem 0 }
 #menu, #dots { display: grid; padding: .5rem; font-size: 1.25rem; background: none; border-color: transparent; color: var(--muted) }
@@ -219,7 +219,7 @@ main > * { min-width: 0 }
 .more { padding: .1rem .75rem .75rem 1.8rem; font-size: .875rem; display: grid; gap: .55rem }
 .detail { white-space: pre-line }
 .log { display: grid; gap: .35rem; border-top: 1px solid var(--line); padding-top: .55rem; font-size: .85rem }
-.log li { display: grid; grid-template-columns: 5.2em minmax(0, 1fr); gap: .5rem }
+.log li { display: grid; grid-template-columns: 5.8em minmax(0, 1fr); gap: .5rem }
 .log time, .log small, .facts { color: var(--muted) }
 .log time { font-size: .92em }
 .log b { font-weight: 600; color: var(--blue); font-family: var(--mono); font-size: .92em }
@@ -295,10 +295,18 @@ progress::-moz-progress-bar { background: var(--tone) }
 .inside .facts:empty { display: none }
 .history > button { margin-top: .8rem }
 
+/* Until something has come, its outline breathes in its place. */
+.bone { display: block; height: .8em; margin: .3em 0; border-radius: 5px; background: var(--line); animation: breathe 1.3s ease-in-out infinite alternate }
+.bone.tile { margin: 0; height: 1.65rem }
+.b40 { width: 40% } .b60 { width: 60% } .b75 { width: 75% } .b90 { width: 90% }
+#filters .bone { width: 60%; height: 1.4rem }
+@keyframes breathe { from { opacity: .45 } to { opacity: 1 } }
+
 #toast { position: fixed; left: 50%; bottom: 1.5rem; translate: -50% 0; width: auto; max-width: calc(100% - 2rem); padding: .6rem 1rem; border-radius: 9px; background: var(--ink); color: var(--bg); font-size: .9rem; opacity: 0; pointer-events: none; transition: opacity .15s }
 #toast.on { opacity: 1 }
 
-/* Room for both halves beside each other: from an unfolded phone (about 860 by 580) up. Each scrolls by itself. */
+/* Room for both halves beside each other: from an unfolded phone (about 860 by 580) up. The page scrolls as one everywhere: a
+   frame with panes that scroll by themselves gets stuck in Safari on a phone as soon as a finger moves the frame. */
 @container page (min-width: 46rem) {
   [data-releases] #halves { display: none }
   [data-releases] main { display: grid; grid-template-columns: minmax(0, 1fr) clamp(18.5rem, 34%, 27rem); gap: 1.25rem }
@@ -316,15 +324,10 @@ progress::-moz-progress-bar { background: var(--tone) }
   #machines > li > .icon { width: 1.25rem; height: 1.25rem }
 }
 @media (min-width: 48rem) {
-  body { display: grid; grid-template-columns: auto minmax(0, 1fr); height: 100dvh }
-  #side { position: static; width: 15.5rem; translate: none; visibility: visible; transition: none }
+  body { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start }
+  #side { position: sticky; inset: 0 auto auto; width: 15.5rem; height: 100dvh; translate: none; visibility: visible; transition: none }
   #veil { display: none }
-  #page { display: flex; flex-direction: column; min-height: 0 }
-  #page > * { flex: none; width: calc(100% - clamp(1.5rem, 4vw, 3rem)) }
-  #page > main { flex: 1; min-height: 0 }
-  main { padding: 0; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent }
-  [data-releases] main { overflow: hidden }
-  [data-releases] main > * { overflow: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; padding: 0 .3rem 3rem 0 }
+  #page > * { width: calc(100% - clamp(1.5rem, 4vw, 3rem)) }
   #needs > * { display: flex; gap: .7rem; padding: .5rem .85rem }
   #needs span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
   #needs b { flex: none }
@@ -332,6 +335,58 @@ progress::-moz-progress-bar { background: var(--tone) }
   [data-side=shut] :is(.brand b, .name, #projects h2) { display: none }
   [data-side=shut] .n { position: absolute; top: .3rem; right: .2rem; font-size: 0 }
   [data-side=shut] .n.stuck::before { content: ""; width: .55rem; height: .55rem; border-radius: 50%; background: currentColor }
+}
+
+/* ---- the tree from left to right. A card has a line out to the post its agents hang on, and each of them an arm from it. */
+#filters #turn { display: none; padding: .5rem; font-size: 1rem }
+@media (min-width: 48rem) {
+  #filters #turn { display: flex }
+  [data-across] main { display: block }
+  [data-across] :is(#releases, #machines, #everything) { display: none }
+  [data-across] #filters { padding-top: .1rem }
+  [data-across] #filters p { display: flex; gap: .2rem 1rem; min-width: 0; overflow: hidden; white-space: nowrap }
+  [data-across] #tree { overflow: auto hidden; padding: .2rem .5rem 1.5rem 0; scrollbar-width: thin; scrollbar-color: var(--line) transparent }
+}
+.across { --all: 100cqi; --wide: clamp(13rem, calc((var(--all) - .6rem) / var(--deep, 2) - var(--out) - var(--arm)), 19rem); --out: .8rem; --arm: 1.8rem; display: grid; gap: 1rem; width: max-content }
+.across li { display: flex; align-items: center; position: relative }
+.across .card { flex: none; width: var(--wide) }
+.across .card:has(.more) { width: 25rem }
+.across > li:has(> .slim) { margin-top: -.7rem }
+.next { margin-left: calc(var(--out) + var(--arm)); display: grid }
+.next > li { padding: .25rem 0 }
+.next > li:has(> .slim) { padding: 0 }
+.across li:has(> .next) > :is(.card, .of)::after { content: ""; position: absolute; left: 100%; top: 50%; width: calc(var(--out) + 3px); border-top: 1.5px solid var(--wire) }
+.next > li::before, .next > li::after { content: ""; position: absolute; left: calc(-1 * var(--arm)); pointer-events: none; border: 0 solid var(--wire) }
+.next > li::before { top: 50%; width: var(--arm); border-top-width: 1.5px }
+.next > li:not(:first-child, :last-child)::after { top: 0; bottom: 0; border-left-width: 1.5px }
+.next > li:first-child:not(:last-child)::before { bottom: 0; border-left-width: 1.5px; border-top-left-radius: 9px }
+.next > li:last-child:not(:first-child)::before { top: 0; bottom: calc(50% - 1.5px); border-width: 0 0 1.5px 1.5px; border-bottom-left-radius: 9px }
+.hop { position: absolute; left: calc(var(--arm) / -2 + .1rem); top: 50%; translate: -50% -50%; display: grid; place-items: center; width: 1.4rem; height: 1.4rem; border-radius: 50%; border: 1.5px solid var(--blue); background: var(--bg); color: var(--blue); font-size: .8rem }
+.across .head { grid-template-columns: minmax(0, 1fr); padding: .45rem .65rem; font-size: .84rem }
+.across .now { font-size: .8rem }
+.across .head[aria-expanded=false] :is(.title span, .now) { -webkit-line-clamp: 2; line-clamp: 2 }
+.across .role, .across .title { padding-right: 0 }
+.across .role span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.across .meta { column-gap: .45rem; min-height: 1.55rem; align-items: center; padding-right: 4.2rem }
+.across .meta :is(span, .at, .uses) { display: flex; align-items: center }
+.across .meta .uses { gap: .3rem }
+.across .meta .at { font-size: 0 }
+.across .meta .icon { margin: 0; font-size: .95rem }
+.across .card > .pill { inset: auto .4rem .4rem auto }
+.across .card:has(.more) > .pill { inset: .4rem .4rem auto auto }
+.across .card:has(.more) :is(.role, .title) { padding-right: 4.5rem }
+.across .slim .head { padding: .3rem 4.2rem .3rem .65rem; font-size: .8rem }
+.across .card.slim > .pill { inset: .27rem .4rem auto auto }
+.across .slim time { display: none }
+.across .rest .unfold { padding: .35rem .3rem }
+.across:has(> .group) { --all: calc(100cqi - 11.6rem) }
+.across .of { position: relative; flex: none; width: 9rem; flex-wrap: wrap; gap: 0; padding: .4rem .5rem; border: 1px solid var(--line); border-radius: 10px; background: var(--side) }
+.across .of h2 { font-size: .92rem; line-height: 1.2 }
+.across .of a:first-child { flex: 1 0 100% }
+.across .soon { min-height: 1.5rem }
+
+@media (max-height: 42rem) {
+  .across .head[aria-expanded=false] .now { -webkit-line-clamp: 1; line-clamp: 1 }
 }
 @media (max-height: 42rem) { header { padding: .35rem 0 } #needs:not(:empty) { margin-bottom: .6rem } #filters { padding: .6rem 0 .5rem } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important } }
