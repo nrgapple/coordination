@@ -10,7 +10,7 @@ select jsonb_build_object(
   'now', extract(epoch from now())::bigint,
   'machines', coalesce((select jsonb_agg(jsonb_build_object('id', id, 'name', name, 'kind', kind, 'env', env,
       'seen', extract(epoch from seen)::bigint, 'load', load, 'jobs', jobs, 'jobs_for', jobs_for,
-      'clashes', (select coalesce(jsonb_agg(c || jsonb_build_object('told', (select coalesce(jsonb_agg(agent order by agent), '[]') from heard join agents a on a.n = one join agents b on b.n = two
+      'clashes', (select coalesce(jsonb_agg(c || jsonb_build_object('told', (select coalesce(jsonb_agg(agent order by agent), '[]') from heard join agents a on a.n = one join agents b on b.n = two and one < two
                                                                              where c -> 'who' ? a.id and c -> 'who' ? b.id))), '[]') from jsonb_array_elements(clashes) c)) order by sort, id) from machines), '[]'),
   'projects', coalesce((select jsonb_agg(jsonb_strip_nulls(jsonb_build_object('key', key, 'name', name, 'icon', icon, 'repo', repo)) order by lower(name))
       from projects where key in (select project from shown union select project from releases)), '[]'),

@@ -326,6 +326,7 @@ function more(a) {
   const parent = byId.get(a.parent)
   return h("div", { class: "more" },
     a.detail && h("p", { class: "detail" }, a.detail),
+    a.flag === "blocked" && [freed(a) && h("p", { class: "facts" }, h("b", null, `${freed(a)}. `), "It may not know that."), stillStuck(a)],
     a.kind?.name && h("p", { class: "facts" }, h("b", { "data-tone": a.kind.tone }, a.kind.name), `${a.kind.does ? `, lately ${a.kind.does}` : ""}. ${a.kind.own ? "It picked this icon itself." : "The icon is a guess until it picks one."}`),
     a.steps && strip(a, true),
     a.memory >= NEARLY && h("p", { class: "facts" }, `Its memory is ${Math.round(a.memory * 100)}% full. When it is full, it goes on with a summary.`),   // before that the ring says it
@@ -828,7 +829,7 @@ function stalled(next) {
 }
 // What can be done with the picked ones. After asking, what became of the question.
 function drawPicked() {
-  const some = [...picked], n = asked && !some.length && nudges().find(n => !n.general)
+  const some = [...picked], n = asked && !some.length && nudges().find(n => !n.general && !n.about[0]?.stuck)
   document.body.toggleAttribute("data-picking", half === "releases" && Boolean(some.length || n))
   const x = close => h("button", { class: "bare", "data-key": "unpick", "aria-label": close, title: close, onclick: () => { picked.clear(); asked = false; drawReleases() } }, icon("x"))
   const [title, text, sign, here = text] = n ? nudged(n) : []
@@ -936,15 +937,15 @@ const plainly = b => {
 // on top until it is put away.
 const chief = key => state.agents.find(a => a.project === key && /release/i.test(a.leads || ""))      // as in nudge.rs
 const nudges = () => (state.nudges || []).filter(n => !pick || n.project === pick)
-const question = general => general ? "What is coming, and when?" : "How does it stand, will it be done, and when?"
+const question = n => n.general ? "What is coming, and when?" : n.about[0]?.stuck ? "Still stuck, or can it go on?" : "How does it stand, will it be done, and when?"
 function nudged(n) {
   const a = chief(n.project)
-  const all = [...new Set(n.about.map(b => b.issue ? `#${b.issue}` : `“${b.title || plainly(b)}”`))], about = n.general ? "everything not released yet" : all.length > 2 ? `${all.slice(0, 2).join(", ")} and ${all.length - 2} more` : all.join(" and ")
+  const all = [...new Set(n.about.map(b => b.stuck ? `A${b.stuck}` : b.issue ? `#${b.issue}` : `“${b.title || plainly(b)}”`))], about = n.general ? "everything not released yet" : all.length > 2 ? `${all.slice(0, 2).join(", ")} and ${all.length - 2} more` : all.join(" and ")
   if (n.answer) return ["The coordinator answers", n.answer, "reply"]
   if (n.heard) return ["The coordinator was nudged", [since(n.heard, "", " ago"), ` about ${about}. No answer yet`], "check", [since(n.heard, "", " ago"), ". No answer yet"]]
   if (!a) return ["Nudge for the coordinator", "Nobody is in charge of the releases. Whoever takes them over hears it", "clock"]
   const hears = `Goes out ${look(a) === "working" ? "with its next report" : "when it is at work again"}`
-  return ["Nudge for the coordinator", `About ${about}: ${question(n.general)} ${hears}`, "clock", hears]
+  return ["Nudge for the coordinator", `About ${about}: ${question(n)} ${hears}`, "clock", hears]
 }
 const act = (n, where = "") => n.heard ? h("button", { class: "act", "data-key": `away ${n.id}${where}`, "aria-label": "Put away", title: "Put away", onclick: () => away(n) }, icon("x"))
   : h("button", { class: "act", "data-key": `undo ${n.id}${where}`, disabled: !n.id, onclick: () => unnudge(n) }, "Undo")
@@ -952,14 +953,28 @@ const act = (n, where = "") => n.heard ? h("button", { class: "act", "data-key":
 function asking() {
   const n = nudges()[0]
   if (guest || !n?.general && !chief(pick)) return
-  if (n?.general) {
-    const [title, text, sign, here = text] = nudged(n)
-    return h("div", { class: "nudge", role: "status", "data-key": "asked all", "data-sign": sign }, icon(sign), h("span", null, h("b", null, title), h("small", null, here)), act(n, " here"))
-  }
-  const busy = n && !n.answer
-  return h("button", { class: "nudge", "data-key": "nudge all", disabled: busy, onclick: nudge }, icon("bell"),
-    h("span", null, h("b", null, "Ask the coordinator"),
-      h("small", null, busy ? "After the other question is answered" : question(true))), h("i", { class: "act" }, "Nudge"))
+  return n?.general ? became(n, "all") : offer("all", n, question({ general: true }), nudge)
+}
+const offer = (key, n, ask, onclick) => h("button", { class: "nudge", "data-key": `nudge ${key}`, disabled: n && !n.answer, onclick }, icon("bell"),
+  h("span", null, h("b", null, "Ask the coordinator"), h("small", null, n && !n.answer ? "After the other question is answered" : ask)), h("i", { class: "act" }, "Nudge"))
+function became(n, key) {
+  const [title, text, sign, here = text] = nudged(n)
+  return h("div", { class: "nudge", role: "status", "data-key": `asked ${key}`, "data-sign": sign }, icon(sign), h("span", null, h("b", null, title), h("small", null, here)), act(n, key === "all" ? " here" : ` ${key}`))
+}
+// Somebody who is stuck and sleeps hears nothing by itself, also not that what it waited for has happened. Whoever is in charge can wake it.
+// What it works on that went live after its last word, as in nudge.rs:
+function freed(a) {
+  for (const r of state.releases) if (r.project === a.project && r.live_at > a.said) for (const i of r.items) if (i.issue && a.issues.includes(i.issue)) return `#${i.issue} went live with v${r.version} since`
+}
+function stillStuck(a) {
+  const n = (state.nudges || []).find(n => n.project === a.project), about = [{ stuck: a.n, title: a.title }]
+  if (guest || !chief(a.project) || chief(a.project) === a) return
+  return n?.about[0]?.stuck === a.n ? became(n, `A${a.n}`) : offer(`A${a.n}`, n, question({ about }), async () => {
+    const was = state.nudges
+    state.nudges = [{ id: 0, project: a.project, older: 0, made: now(), about }]; tapped = performance.now(); draw()
+    if (!(await tell("POST", "/api/nudge", { project: a.project, agent: a.n })).ok) { state.nudges = was; draw(); return say("The server did not answer. Nobody has been nudged") }
+    look_up()
+  })
 }
 const tell = (method, path, body) => fetch(path, { method, ...(body && { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }) }).catch(() => ({}))
 let tapped = 0
@@ -1084,17 +1099,20 @@ function drawNeeds() {
   const same = state.machines.flatMap(m => m.clashes || []).filter(c => c.sure.length).map(c => [c, ...c.who.map(id => byId.get(id))]).filter(([c, a, b]) => a && b && !known(c, a, b))
   const round = state.agents.map(circle).filter(c => c && c[0].n === Math.min(...c.map(a => a.n)))
   const stuck = state.agents.filter(a => a.flag === "blocked"), bad = state.releases.filter(r => r.phase === "failed")
+  // A question about somebody who is stuck takes the place of its line.
+  const asked = nudges(), about = a => asked.find(n => n.about[0]?.stuck === a.n)
+  const note = n => (([title, text]) => h("div", { class: `ask${opened.has(`nudge ${n.id}`) ? " whole" : ""}`, "data-key": `nudge ${n.id}` },
+    h("button", { "data-key": `read ${n.id}`, "aria-expanded": String(opened.has(`nudge ${n.id}`)), onclick: () => fold(`nudge ${n.id}`, drawNeeds) }, h("b", null, title, from(n.project)), h("span", null, text)),
+    act(n)))(nudged(n))
   // What comes and goes up here must not move what somebody reads or taps further down. Browsers see to that only now and then.
   const main = document.querySelector("main"), top = main.getBoundingClientRect().top, own = document.documentElement.style
   own.overflowAnchor = "none"
   put($("needs"),
-    stuck.map(a => h("button", { "data-key": `needs ${a.n}`, onclick: () => jump(a.n) }, h("b", null, `A${a.n} is stuck`, from(a.project)), h("span", null, a.now || a.title))),
+    stuck.map(a => about(a) ? note(about(a)) : h("button", { "data-key": `needs ${a.n}`, class: freed(a) && "warn", onclick: () => jump(a.n) }, h("b", null, freed(a) ? `A${a.n} still stuck?` : `A${a.n} is stuck`, from(a.project)), h("span", null, freed(a) || a.now || a.title))),
     round.map(c => h("button", { "data-key": `round ${c[0].n}`, onclick: () => jump(c[0].n) }, h("b", null, `${c.map(a => `A${a.n}`).join(" and ")} wait for each other`, from(c[0].project)), h("span", null, c.map(a => a.now).filter(Boolean).join(" · ")))),
     same.map(([c, a, b]) => h("button", { class: "warn", "data-key": `same ${a.n} ${b.n}`, onclick: () => jump(a.n) },
       h("b", null, `A${Math.min(a.n, b.n)} and A${Math.max(a.n, b.n)} change ${c.sure.length === 1 ? "the same file" : `the same ${c.sure.length} files`}`, from(a.project)), h("span", null, `Git cannot combine ${files(c.sure)}. ${hears(c, a, b)}`))),
-    nudges().map(n => (([title, text]) => h("div", { class: `ask${opened.has(`nudge ${n.id}`) ? " whole" : ""}`, "data-key": `nudge ${n.id}` },
-      h("button", { "data-key": `read ${n.id}`, "aria-expanded": String(opened.has(`nudge ${n.id}`)), onclick: () => fold(`nudge ${n.id}`, drawNeeds) }, h("b", null, title, from(n.project)), h("span", null, text)),
-      act(n)))(nudged(n))),
+    asked.filter(n => !stuck.some(a => about(a) === n)).map(note),
     bad.map(r => h("a", { href: `#${r.project}/releases` }, h("b", null, `v${r.version} failed its checks`, from(r.project)), h("span", null, r.note || "Open it for what went into it"))))
   const moved = main.getBoundingClientRect().top - top
   if (scrollY > 0 && moved) scrollBy({ top: moved, behavior: "instant" })

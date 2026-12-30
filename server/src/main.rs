@@ -154,7 +154,7 @@ async fn unshare(State(app): Shared, headers: HeaderMap, Query(q): Query<HashMap
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 
-/// Asks about "picked" pieces of work or "branches" that nobody is on, or with "working" for an update on all of these, or puts away what was heard ("seen"). Only the page itself can, as with links.
+/// Asks about "picked" pieces of work or "branches" that nobody is on, or with "working" for an update on all of these, or about a stuck "agent", or puts away what was heard ("seen"). Only the page itself can, as with links.
 async fn nudge(State(app): Shared, headers: HeaderMap, Json(body): Json<Value>) -> Result<Response, Down> {
     if !signed_in(&app, &headers).await? {
         return Ok(StatusCode::UNAUTHORIZED.into_response());
@@ -162,6 +162,10 @@ async fn nudge(State(app): Shared, headers: HeaderMap, Json(body): Json<Value>) 
     if let Some(id) = body["seen"].as_i64() {
         app.store.seen(id).await?;
         return Ok(StatusCode::NO_CONTENT.into_response());
+    }
+    if let Some(n) = body["agent"].as_i64() {
+        let id = app.store.stuck(body["project"].as_str().unwrap_or(""), n).await?;
+        return Ok(id.map_or_else(|| StatusCode::NOT_FOUND.into_response(), |id| Json(json!({"id": id})).into_response()));
     }
     let older = body["older"].as_i64().unwrap_or(0).clamp(0, 999) as i32;
     Ok(match app.store.nudge(body["project"].as_str().unwrap_or(""), &body["branches"], &body["working"], &body["picked"], older).await? {

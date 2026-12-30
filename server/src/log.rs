@@ -37,6 +37,7 @@ pub fn tell(e: &Value) -> Option<String> {
                 said.push(format!("Changes the same as {with}, and git cannot combine it: {}", files.join(", ")));
             }
             match word(&now["nudge"]) {
+                "asked" if now["stuck"].is_i64() => said.push(format!("Asks if A{} is still stuck", now["stuck"])),
                 "asked" if now["general"] == true => said.push(format!("Asks what is coming and when, of what is not released yet: {}", word(&now["about"]))),
                 "asked" => said.push(format!("Asks how this stands, if it will be done and when: {}", word(&now["about"]))),
                 "undone" => said.push("Took the question back".into()),

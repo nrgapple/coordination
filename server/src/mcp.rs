@@ -30,7 +30,7 @@ fn tools(machines: &[String]) -> Value {
                 "on": {"enum": machines, "description": "Computer doing the work, if not yours"},
                 "coordinator": {"type": "string", "description": "Only if you are in charge of something others work on: what, e.g. releases. Say it once. Empty = no longer"},
                 "icon": {"type": "string", "description": "Only if asked for: name of the icon, then what you are in 1 to 3 words"},
-                "me": {"type": "string", "description": "Your T3 thread id, only if asked for"}
+                "me": {"type": "string", "description": "A T3 thread id, only if asked for"}
             }},
             "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
         },
@@ -154,7 +154,7 @@ async fn call(store: &Store, who: &Caller<'_>, name: &str, a: &Value) -> Result<
             _ if word(&a["text"]).trim().is_empty() => Err("text is missing.".into()),
             None => Err("Pass me = your T3 thread id. In a shell: echo $T3CODE_THREAD_ID".into()),
             Some(id) if id.len() > 400 => Err("That is not a thread id.".into()),
-            Some(id) => store.now(who.machine, id, who.project, a).await?,
+            Some(id) => store.now(who.machine, id, who.agent, who.project, a).await?,
         });
     }
     let project = match (slug(&a["project"]), me) {

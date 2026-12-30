@@ -31,6 +31,7 @@ def evening():
         agent(13, 'mini', 'Look up how old barns were built', parent=3, model='claude-haiku-5-5', state='idle', now=None, ago=50) | dict(native=True),
         agent(1, 'mini', 'Sound and music', leads='sound', short='Recording rain', now='Listening to the rain on three kinds of roof', ago=60) | dict(issues=[61]),
         agent(21, 'air', 'Record footsteps on gravel', parent=1, now='Take 4 of 6', waits=1, ago=9),
+        agent(22, 'mini', 'What the radio says about the weather', parent=5, state='idle', flag='blocked', short='Is the voice right?', now='All forecasts are recorded. They wait for somebody to listen', detail='Open: is the voice right?', said=t - 9000, ago=150) | dict(issues=[48]),
         agent(2, 'mini', 'How trees grow over a season', model='gpt-6.3-astra', now=None, ago=33),
         agent(8, 'mini', 'Main menu and settings', parent=5, state='idle', flag='done', short='Menu fits everywhere', now='Done: the menu fits on all sizes, checked on three phones. Open: the sound when it closes', ago=140),
         *[agent(160 + i, 'mini', title, parent=5, model='claude-sonnet-5-6', state='idle', flag='done', now='Nothing to change, looked at on both maps', ago=70 + 25*i) for i, title in enumerate(
@@ -57,7 +58,7 @@ def evening():
     for icon, name, tone, does, who in [('rocket-launch', 'Releases', 'ship', 'checking', [5, 20]), ('map-trifold', 'Places and maps', 'look', 'building and checking', [3, 70]), ('person-simple-run', 'Movement', 'motion', 'reading', [4]),
                                         ('eye', 'Fresh eyes', 'study', 'looking at pictures', [12, 160, 161, 163]), ('book-open-text', 'Reading up', 'study', 'searching the web', [13, 10]), ('microphone-stage', 'Voices and sound', 'talk', 'building', [1, 21]),
                                         ('tree', 'Tree', 'talk', '', [2]), ('layout', 'Pages and screens', 'build', 'building', [8, 41]), ('film-strip', 'Motion from film', 'motion', 'checking', [30]), ('sun', 'Light', 'look', 'building', [31]),
-                                        ('newspaper', 'News', 'talk', 'building', [40]), ('basket', 'Basket', 'talk', '', [50, 162]), ('chat-circle-dots', '', 'talk', '', [164])]:
+                                        ('newspaper', 'News', 'talk', 'building', [40]), ('basket', 'Basket', 'talk', '', [50, 162]), ('chat-circle-dots', '', 'talk', '', [164]), ('radio', 'Radio', 'talk', '', [22])]:
         for n in who:
             byn[n]['kind'] = dict(icon=icon, name=name, tone=tone, does=does)
     byn[2]['steps'] = dict(to=t//600 - 5, of=[12, 48, 40, 66, 21, 9])     # says it works, but does nothing
@@ -148,6 +149,8 @@ const nudging = (url, how) => {{   // as the server does it
   const all = FIXTURE.nudges ||= [], body = how.body && JSON.parse(how.body); NUDGED.push([how.method, url, how.body].filter(Boolean).join(" "))
   if (how.method === "DELETE") return new Response(null, {{status: all[0]?.heard ? 409 : (all.length = 0, 204)}})
   if (body.seen) {{ all.length = 0; return new Response(null, {{status: 204}}) }}
+  const of = body.agent && FIXTURE.agents.find(a => a.n === body.agent && a.flag === "blocked"); if (body.agent && !of) return new Response(null, {{status: 404}})
+  if (of) {{ all.push({{id: 7, project: body.project, older: 0, made: FIXTURE.now, about: [{{stuck: of.n, title: of.title}}]}}); return new Response('{{"id": 7}}') }}
   const some = (body.picked || []).map(p => ({{issue: p.issue, title: p.title || p.branch || ""}})), names = [...body.branches || [], ...body.working || []]
   all.push({{id: 7, project: body.project, older: 0, general: !!body.working, made: FIXTURE.now, about: [...some, ...FIXTURE.branches.filter(b => names.includes(b.name)).map(b => ({{name: b.name, issue: b.issues[0], title: b.title, ahead: b.ahead}}))]}})
   return new Response('{{"id": 7}}')

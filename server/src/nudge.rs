@@ -1,5 +1,6 @@
 //! The owner asks whoever is in charge of the releases what comes when of all the work that is not released yet, or how some pieces of it stand and why they are not done. Nothing can break into an agent's work, so
 //! the question goes out with the next answer to that agent, whatever it calls, once. Until then the owner can take it back.
+//! The same way goes a question about an agent that is stuck and sleeps.
 //! And who has been told that two agents change the same file, which goes the same way.
 use crate::{Fault, store::Store};
 use deadpool_postgres::Transaction;
@@ -12,6 +13,14 @@ const LEADS: &str = "leads ilike '%release%'";
 pub fn missed(item: &Value) -> Option<String> {
     let all = item["missed"].as_array().filter(|m| !m.is_empty())?;
     Some(if all.len() == 1 { format!("missed v{}", all[0]) } else { format!("missed {} releases since v{}", all.len(), all[0]) })
+}
+
+/// What an agent works on that went live after its last word: "#31 went live with v12 since". The page has the same rule.
+fn went(state: &Value, a: &Value) -> Option<String> {
+    state["releases"].as_array()?.iter().filter(|r| r["project"] == a["project"] && r["live_at"].as_i64() > a["said"].as_i64()).find_map(|r| {
+        let i = r["items"].as_array()?.iter().find(|i| i["issue"].is_i64() && a["issues"].as_array().is_some_and(|all| all.contains(&i["issue"])))?;
+        Some(format!("#{} went live with v{} since", i["issue"], r["version"]))
+    })
 }
 
 /// "#31 The old well can be used (feat/well-31, 2 commits)", or "(planned for v12, missed v11)", and who is on it.
@@ -61,16 +70,28 @@ impl Store {
             return Ok(None);
         }
         let words = about.iter().map(plain).collect::<Vec<_>>().join(", ");
+        Ok(Some(self.ask(project, &json!(about), older, general, &json!({"nudge": "asked", "about": words, "general": general})).await?))
+    }
+
+    /// Asks about an agent that says it is stuck. None: it does not, or not any more.
+    pub async fn stuck(&self, project: &str, n: i64) -> Result<Option<i64>, Fault> {
+        let state = self.state().await?;
+        let Some(a) = state["agents"].as_array().into_iter().flatten().find(|a| a["n"] == n && a["project"] == project && a["flag"] == "blocked") else { return Ok(None) };
+        let about = json!([{"stuck": n, "id": a["id"], "title": a["title"], "now": a["now"], "detail": a["detail"], "said": a["said"], "went": went(&state, a)}]);
+        Ok(Some(self.ask(project, &about, 0, false, &json!({"nudge": "asked", "stuck": n})).await?))
+    }
+
+    async fn ask(&self, project: &str, about: &Value, older: i32, general: bool, log: &Value) -> Result<i64, Fault> {
         let mut db = self.db().await?;
         let tx = db.transaction().await?;
         // One at a time. What has been asked before is put away.
         tx.execute("delete from nudges where project = $1 and heard is null", &[&project]).await?;
         tx.execute("update nudges set gone = now() where project = $1 and gone is null", &[&project]).await?;
-        let id = tx.query_one("insert into nudges (project, about, older, general) values ($1, $2, $3, $4) returning id", &[&project, &json!(about), &older, &general]).await?.get(0);
-        write(&tx, project, None, "owner", &json!({"nudge": "asked", "about": words, "general": general})).await?;
+        let id = tx.query_one("insert into nudges (project, about, older, general) values ($1, $2, $3, $4) returning id", &[&project, &about, &older, &general]).await?.get(0);
+        write(&tx, project, None, "owner", log).await?;
         tx.commit().await?;
         self.changed();
-        Ok(Some(id))
+        Ok(id)
     }
 
     /// Takes a question back that nobody has heard. False: too late.
@@ -105,6 +126,12 @@ impl Store {
         tx.commit().await?;
         self.changed();
         let general: bool = r.get(4);
+        if about[0]["stuck"].is_i64() {
+            let a = &about[0];
+            let word = |k: &str| a[k].as_str().map(|t| if t.ends_with(['.', '?', '!']) { format!(" {t}") } else { format!(" {t}.") }).unwrap_or_default();
+            return Ok(Some(format!("The owner asks about A{} ({}), which says it is stuck:{}{}{}\nIs that still so? If it was answered or settled meanwhile, tell it in its chat, so that it goes on. If nothing of it is open any more, call `now` for it, with me = \"{}\", state = \"done\" and what came of it. If only the owner can decide it, say what. Answer in one line as `detail` of your next `now`. The page shows it to the owner.",
+                a["stuck"], a["title"].as_str().unwrap_or(""), word("now"), word("detail"), word("went"), a["id"].as_str().unwrap_or(""))));
+        }
         let left = |b: &Value| if general && b["agent"].is_null() && b["release"].is_null() { ", left alone" } else { "" };
         let list = about.as_array().into_iter().flatten().map(|b| format!("\n- {}{}", plain(b), left(b))).collect::<String>();
         let more = if older > 0 { format!("\nBesides there {}.", if older == 1 { "is 1 older branch".into() } else { format!("are {older} older branches") }) } else { String::new() };
@@ -153,6 +180,22 @@ pub async fn clashes(tx: &Transaction<'_>, id: &str) -> Result<String, Fault> {
     }
     // Two days later it is news again.
     tx.execute("delete from heard where at < now() - interval '2 days'", &[]).await?;
+    Ok(said)
+}
+
+/// Somebody says it is stuck and sleeps, and what it works on went live since. Often that was all it waited for, and nobody told it.
+/// Said once to who sent it and to whoever has the releases.
+pub async fn asleep(tx: &Transaction<'_>, id: &str) -> Result<String, Fault> {
+    let mut said = String::new();
+    let q = format!("select distinct on (a.n) me.n, a.n, i.issue, i.release from agents me join agents a on a.id <> me.id and (me.id = a.parent or me.{LEADS} and me.project = a.project)
+          join items i on i.project = a.project and i.issue = any(a.issues) join releases r on r.project = i.project and r.version = i.release
+        where me.id = $1 and a.flag = 'blocked' and a.state <> 'working' and a.closed is null and r.live_at > a.said
+          and not exists (select 1 from heard h where (h.agent, h.one, h.two) = (me.n, a.n, a.n) and h.at > a.said) order by a.n, i.release desc");
+    for r in tx.query(&q, &[&id]).await? {
+        let (me, n, issue, version): (i32, i32, i32, i32) = (r.get(0), r.get(1), r.get(2), r.get(3));
+        said += &format!(". A{n} sleeps and still says it is stuck, but #{issue} went live with v{version} since. If that settles it, tell it in its chat");
+        tx.execute("insert into heard (agent, one, two) values ($1, $2, $2) on conflict (agent, one, two) do update set at = now()", &[&me, &n]).await?;
+    }
     Ok(said)
 }
 

@@ -343,9 +343,9 @@ impl Store {
         Ok(())
     }
 
-    /// What an agent says it is doing. Returns its number.
-    /// The answer for the agent. Err is for it to read as well.
-    pub async fn now(&self, machine: &str, id: &str, project: Option<&str>, a: &Value) -> Result<Result<String, String>, Fault> {
+    /// What an agent says it is doing, or what another one ("caller") says for it that sleeps.
+    /// Returns the answer for whoever said it. Err is for it to read as well.
+    pub async fn now(&self, machine: &str, id: &str, caller: Option<&str>, project: Option<&str>, a: &Value) -> Result<Result<String, String>, Fault> {
         let detail = a["detail"].as_str().map(|d| d.trim().chars().take(1200).collect::<String>());
         let flag = a["state"].as_str().filter(|s| ["blocked", "done"].contains(s));
         let issues = numbers(&a["issues"]);
@@ -359,7 +359,11 @@ impl Store {
         tx.execute("insert into agents (id, machine, state, project, began) select $1, $2, 'working', $3, now() where not exists (select 1 from agents where id = $1)", &[&id, &machine, &project]).await?;
         let me = tx.query_one("select n, title, now from agents where id = $1", &[&id]).await?;
         let (n, title, before): (i32, String, Option<String>) = (me.get(0), me.get(1), me.get(2));
-        by(&tx, &format!("A{n}")).await?;
+        let other = match caller.filter(|c| *c != id) {
+            Some(c) => tx.query_opt("select n from agents where id = $1", &[&c]).await?.map(|r| r.get::<_, i32>(0)),
+            None => None,
+        };
+        by(&tx, &format!("A{}", other.unwrap_or(n))).await?;
         let own = |v: &Value, max| line(&json!(plain(v.as_str().unwrap_or(""), n, &title)), max);
         let (text, short) = (own(&a["text"], 160).unwrap_or_default(), own(&a["short"], 40));
         let waits = match a["waits_for"].as_str().map(str::trim).filter(|w| !w.is_empty() && flag != Some("done")) {
@@ -385,6 +389,11 @@ impl Store {
             tx.execute("update agents set leads = null where lower(leads) = lower($2) and project is not distinct from (select project from agents where n = $1)", &[&n, &leads]).await?;
             tx.execute("update agents set leads = nullif($2, '') where n = $1", &[&n, &leads]).await?;
         }
+        if other.is_some() {
+            tx.commit().await?;
+            self.changed();
+            return Ok(Ok(format!("ok, noted for A{n}")));
+        }
         let mut answer = format!("ok, you are A{n}");
         if flag == Some("done") && text.chars().count() < 30 {
             answer += ". The owner sees only this line: say what changed, what you checked and what is open";
@@ -396,6 +405,7 @@ impl Store {
             answer += &format!(". A{w} is not at work any more");
         }
         answer += &crate::nudge::clashes(&tx, id).await?;
+        answer += &crate::nudge::asleep(&tx, id).await?;
         if let Some(detail) = detail.as_deref().filter(|d| !d.is_empty()) {
             crate::nudge::answered(&tx, n, detail).await?;
         }

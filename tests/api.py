@@ -449,6 +449,25 @@ try:
     said = tool('board')[0]
     assert 'The owner asks about these pieces of work:\n- Loose end (planned for v12, missed v11, A' + str(kid['n']) + ')\n- #70 Seventy (feat/lamps-70, 4 commits), A' in said and '#2 Two, as on GitHub (live with v11' in said and 'why is it not done yet' in said, said
     assert 'Asks how this stands' in next(e['text'] for e in log(thing='A1') if e['who'] == 'owner')
+    # Somebody says it is stuck and sleeps, and what it waited for has happened. Whoever is in charge or sent it is told once when its work went live, and the owner can ask about it.
+    stuck = lambda n, project='orchard': http('/api/nudge', dict(project=project, agent=n), Cookie=cookie, **J)[0]
+    gate = lambda state: watch(threads=[dict(id='gate', title='A new gate', parent='boss', state=state, began=time.time() - 9, changed=time.time())])
+    on = lambda agent='boss': tool('now', agent=agent, text='On with v12')[0]
+    gate('working')
+    tool('now', agent='gate', text='Red or green?', detail='Both fit.', state='blocked', issues=[6])
+    g = next(a['n'] for a in state()['agents'] if a['id'] == 'gate')
+    gate('idle')
+    is_('stuck' in on(), False)     # nothing went live since
+    subprocess.run(['psql', '-q', database, '-c', "update agents set said = said - interval '1 day' where id = 'gate'"], check=True)
+    is_([f'A{g} sleeps and still says it is stuck, but #6 went live with v11 since' in on(who) for who in ('one', 'boss', 'boss')], [False, True, False])
+    is_([stuck(1), stuck(5000), stuck(g, 'gazette'), stuck(g)], [404, 404, 404, 200])
+    is_([(b['stuck'], b['now'], b['went']) for b in state()['nudges'][0]['about']], [(g, 'Red or green?', '#6 went live with v11 since')])
+    said = tool('board', agent='boss')[0]
+    assert f'The owner asks about A{g} (A new gate), which says it is stuck: Red or green? Both fit. #6 went live with v11 since.\nIs that still so?' in said and 'me = "gate", state = "done"' in said, said
+    is_(tool('now', agent='boss', me='gate', text='The gate is red, as the owner said, and live with v11', detail='Nothing is open', state='done'), (f'ok, noted for A{g}', False))
+    is_([next(a for a in state()['agents'] if a['n'] == g).get('flag'), log(thing=f'A{g}')[0]['who'], 'answer' in state()['nudges'][0], stuck(g)], ['done', 'A1', False, 404])
+    tool('now', agent='boss', text='On with v12', detail='It is red. I said so.')
+    is_([state()['nudges'][0]['answer'], next(e['text'] for e in log(thing='A1') if e['who'] == 'owner')], ['It is red. I said so.', f'Asks if A{g} is still stuck'])
     ask()     # and one that waits while a guest looks
 
     # An icon shows what kind of agent somebody is for now: by its title, what it says and its files, or the nearest one of the library.
@@ -520,7 +539,7 @@ try:
     is_([(b['name'], b.get('agent')) for b in seen['branches']], [('well', None), ('feat/lamps-70', one)])
     is_(set(seen), {'now', 'until', 'projects', 'agents', 'machines', 'releases', 'branches'})
     # Not a word of the other projects, of T3's own names or of what only the owner sees, in all that comes out.
-    assert not any(k in json.dumps([seen, shared('/api/log')[2]]) for k in ('nudge', 'left alone', 'is a copy')), seen
+    assert not any(k in json.dumps([seen, shared('/api/log')[2]]) for k in ('nudge', 'left alone', 'is a copy', 'still stuck')), seen
     whole = json.dumps([seen, shared('/api/log')[2], *(shared(f'/api/log?thing=A{a["n"]}&project=gazette')[2] for a in full['agents']), shared('/api/log?thing=owner')[2], shared('/api/log?thing=mini')[2], shared('/api/log?thing=v30')[2]])
     for word in ('gazette', 'Gazette', 'headlines', 'Weekend', 'secret.txt', 'editor', 'stranger', 'Which project', 'example/', '"boss"', '"kid"', '"e1"', 'env', 'Signed', 'link that shows', 'New key', '"did"', 'broadcast-camera', 'secret-page'):
         assert word not in whole, word
