@@ -30,7 +30,7 @@ select jsonb_build_object(
   'nudges', coalesce((select jsonb_agg(jsonb_strip_nulls(jsonb_build_object('id', id, 'project', project, 'general', nullif(general, false), 'about', about, 'older', older, 'made', extract(epoch from made)::bigint, 'agent', agent,
       'heard', extract(epoch from heard)::bigint, 'answer', answer, 'answered', extract(epoch from answered)::bigint)) order by id) from nudges where gone is null and made > now() - interval '3 days'), '[]'),
   'shares', coalesce((select jsonb_agg(jsonb_build_object('project', project, 'until', extract(epoch from expires)::bigint) order by expires) from passes where kind = 'share' and expires > now()), '[]'),
-  'releases', coalesce((select jsonb_agg(jsonb_strip_nulls(jsonb_build_object('project', project, 'version', version, 'phase', phase,
+  'releases', coalesce((select jsonb_agg(jsonb_strip_nulls(jsonb_build_object('project', project, 'version', version, 'phase', phase, 'fixed', nullif(fixed, false),
       'since', extract(epoch from since)::bigint, 'note', note, 'sha', left(sha, 10), 'live_at', extract(epoch from live_at)::bigint, 'checks', checks, 'tested', tested, 'passed', passed,
       'items', coalesce((select jsonb_agg(jsonb_strip_nulls(jsonb_build_object('issue', issue, 'title', title, 'state', state, 'agent', agent, 'found', nullif(found, false),
                              'missed', case when r.phase <> 'live' then missed(i.project, issue, title, i.release) end)) order by id)

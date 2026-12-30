@@ -580,15 +580,17 @@ class Releases:
         for before, e in list(zip([None] + live, live))[-last:]:
             shown.append(dict(version=int(re.match(r'v(\d+)', e['version'])[1]), sha=e['sha'], at=e['at'], checks=e['checks_ms'],
                               publish=e['publish_ms'], items=self.items(e['sha'], '^' + before['sha']) if before else []))
-        return dict(live=shown, candidate=self.candidate(live[-1] if live else None, gates), ready=self.ready())
+        candidate = self.candidate(live[-1] if live else None, gates)
+        return dict(live=shown, candidate=candidate, ready=self.ready(['main', *([candidate['sha']] if candidate else [])]))
 
-    def ready(self):
+    def ready(self, heads):
+        """What was handed over and is not in any of these."""
         found = []
         for file in (self.db/'ready').glob('*.json'):
             r = json.loads(file.read_text())
             if run('git', 'rev-parse', '--verify', '--quiet', 'refs/heads/' + r['branch'], cwd=self.repo) == r['sha'] and \
-                    subprocess.run(['git', 'merge-base', '--is-ancestor', r['sha'], 'main'], cwd=self.repo).returncode:
-                found += self.items(r['sha'], '^main') or [dict(title=r['branch'])]
+                    all(subprocess.run(['git', 'merge-base', '--is-ancestor', r['sha'], head], cwd=self.repo).returncode for head in heads):
+                found += self.items(r['sha'], *('^' + head for head in heads)) or [dict(title=r['branch'])]
         return found
 
     def ahead(self, home, base):

@@ -90,6 +90,9 @@ alter table agents add column if not exists did jsonb;
 alter table agents add column if not exists icon jsonb;
 -- Nobody planned it for this release. An agent works on it, so it may come in this one or in a later one.
 alter table items add column if not exists found boolean not null default false;
+-- Its checks have begun, so it is what it is: what is not in it waits for the one after. Such a thing is marked as moved, and goes back if git has it in after all.
+alter table releases add column if not exists fixed boolean not null default false;
+alter table items add column if not exists moved boolean not null default false;
 -- The project a computer's job queue works for. Whoever was given a link to another one does not see the jobs.
 alter table machines add column if not exists jobs_for text;
 -- Work that git there has on branches and that is neither in main nor in the next release: {project: [{name, ahead, behind, since, last, issues, loose, who}]}.
@@ -173,8 +176,8 @@ begin
   return null;
 end $$;
 create or replace trigger noted after insert or update or delete on agents for each row execute function noted('agent', '{changed,said,native,short,steps,memory,opener,hands,made,did,icon}');
-create or replace trigger noted after insert or update or delete on releases for each row execute function noted('release', '{since,live_at}');
-create or replace trigger noted after insert or update or delete on items for each row execute function noted('item', '{id,added,found}');
+create or replace trigger noted after insert or update or delete on releases for each row execute function noted('release', '{since,live_at,fixed}');
+create or replace trigger noted after insert or update or delete on items for each row execute function noted('item', '{id,added,found,moved}');
 create or replace trigger noted after insert or update or delete on projects for each row execute function noted('project', '{machine}');
 create or replace trigger noted after insert or update or delete on machines for each row execute function noted('computer', '{key,seen,load,jobs,clashes,branches}');
 

@@ -263,6 +263,13 @@ try:
     git('trees/next', 'cherry-pick', 'main..feat/lamps-12')
     candidate = git('trees/next', 'rev-parse', 'HEAD').strip()
     is_(names(candidate), {'film': 2, 'none': 1})
+    # Both were handed over. What the next release has already does not wait for one any more.
+    (HOME/'records/ready').mkdir(parents=True)
+    for name in ('boss', 'film'):
+        (HOME/'records/ready'/f'{name}.json').write_text(json.dumps(dict(branch=name, sha=git('orchard', 'rev-parse', name).strip())))
+    waits = lambda *heads: len(coord.Releases(HOME/'orchard', HOME/'records').ready(heads))
+    one = lambda name, *heads: len(coord.Releases(HOME/'orchard', HOME/'records').items(name, *('^' + h for h in heads))) or 1
+    is_((waits('main'), waits('main', candidate)), (one('boss', 'main') + one('film', 'main'), one('film', 'main', candidate)))
     write('orchard', says='Main goes on', gravel='red\n')
     is_(names(candidate), {'film': 2, 'none': 1})
     git('orchard', 'worktree', 'remove', str(HOME/'trees/next'))

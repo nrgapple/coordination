@@ -63,9 +63,10 @@ def evening():
     byn[2]['steps'] = dict(to=t//600 - 5, of=[12, 48, 40, 66, 21, 9])     # says it works, but does nothing
     byn[5]['memory'] = .93
     byn[2]['opener'] = 'an older chat'
-    items = [dict(issue=86, title='Open the hill farm and the river orchard', state='ready', agent=3), dict(issue=102, title='Harvest animations: ladders, baskets and the last hand-made moves', state='working', agent=4, missed=[50, 52, 53, 54]),
-             dict(issue=60, title='The dog looks where it is going before it runs', state='merged'), dict(title='Shorter pause between two days', state='planned', missed=[47, 48, 49, 50, 51, 52, 53, 54]),
-             dict(issue=61, title='Rain on three kinds of roof', state='working', agent=1, found=True), dict(issue=15, title='A river that freezes in winter', state='working', agent=3, found=True, missed=[54])]
+    done = [dict(issue=86, title='Open the hill farm and the river orchard', state='merged', agent=3), dict(issue=60, title='The dog looks where it is going before it runs', state='merged')]
+    items = [dict(issue=54, title='New music for the harvest', state='ready', agent=1), dict(issue=102, title='Harvest animations: ladders, baskets and the last hand-made moves', state='working', agent=4, missed=[50, 52, 53, 54, 55]),
+             dict(title='Shorter pause between two days', state='planned', missed=[47, 48, 49, 50, 51, 52, 53, 54, 55]),
+             dict(issue=61, title='Rain on three kinds of roof', state='working', agent=1, found=True), dict(issue=15, title='A river that freezes in winter', state='working', agent=3, found=True, missed=[54, 55])]
     live = [dict(project='orchard', version=54 - i, phase='live', since=t - 3600*(1 + i*5), live_at=t - 3600*(1 + i*5), checks=391459 - i*9000, passed=t - 3600*(1 + i*5) - 25 - i*40, sha='996b513042',
                  items=[dict(issue=47 + k, title=['Neighbours come over to help when a storm is on its way', 'The radio says what the weather will be', 'Baskets as large as real ones'][k % 3], state='live') for k in range((i*2 + 3) % 5)]) for i in range(20)]
     return dict(now=t, agents=sorted(agents, key=lambda a: a['n']), projects=[
@@ -74,8 +75,8 @@ def evening():
         dict(id='mini', name='Mac mini', kind='mini', env='env-mini', seen=t - 5, load=.24, jobs=[], clashes=[dict(who=['thread-0003', 'thread-0005'], files=['src/maps/hill.rs', 'src/light.rs'], sure=['src/maps/hill.rs'])]),
         dict(id='air', name='MacBook Air', kind='laptop', env='env-air', seen=t - 9, load=.81, jobs=['animations for v55', 'cameras for v55', 'fences for maps', '2 waiting']),
         dict(id='pc', name='Workstation', kind='tower', env='env-pc', seen=t - 700, load=.4, jobs=[])],
-        releases=[dict(project='orchard', version=56, phase='planned', since=t - 4000, items=[dict(issue=54, title='New music for the harvest', state='planned')]),
-                  dict(project='orchard', version=55, phase='testing', since=t - 190, tested=t - 190, note='Two new maps. Goes out tonight if the checks pass.', items=items)] + live,
+        releases=[dict(project='orchard', version=56, phase='planned', since=t - 4000, items=items),
+                  dict(project='orchard', version=55, phase='testing', fixed=True, since=t - 190, tested=t - 190, note='Two new maps. Goes out tonight if the checks pass.', items=done)] + live,
         branches=[dict(project='orchard', name='feat/lanterns-62', ahead=16, behind=41, since=t - 190000, last=t - 1300, issues=[62], title='Lanterns along the paths at night', loose=3, agent=4),
                   dict(project='orchard', name='feat/rain-on-the-roof', ahead=5, behind=12, since=t - 90000, last=t - 40000, issues=[], loose=0, agent=1),
                   dict(project='orchard', name='try/snow', ahead=0, behind=3, issues=[], loose=12, agent=2),

@@ -58,7 +58,7 @@ setTimeout(() => (async () => {
   out.spent = all(".spent").map(e => [e.querySelector("p").textContent, [...e.querySelectorAll("li")].map(l => l.textContent).join(", "), Math.round([...e.querySelectorAll("rect")].reduce((n, r) => n + r.getBoundingClientRect().width, 0) - e.querySelector("svg").getBoundingClientRect().width)].join(" | "))
   // Every piece of work once: the branches of what a release has are a fact of its row, what somebody else is on stands with what is in work, and the rest is forgotten.
   const said = x => all(x).map(e => [e.querySelector(".what p").textContent, e.querySelector(".what .facts")?.textContent, e.querySelector(".who")?.textContent].filter(Boolean).join(" | "))
-  out.work = said('[data-phase=testing] .items li'); out.apart = [...said(".apart > .items > li"), q(".older button").textContent, all(".older li").length]
+  out.final = said('[data-phase=testing] .items li'); out.work = said('[data-phase=planned] .items li'); out.apart = [...said(".apart > .items > li"), q(".older button").textContent, all(".older li").length]
   const twice = all(".current .items li").map(e => e.dataset.key); out.twice = twice.filter((k, i) => twice.indexOf(k) !== i)
   await go('[data-key="branches"]'); out.older = said(".older li")
   await go('[data-key="branches"]')
@@ -127,7 +127,7 @@ setTimeout(() => (async () => {
   // Picking: a tap anywhere on the row but on its links, the same piece in both lists, what goes into a chat, and the question about it.
   const bar = () => { const b = q("#picked"), r = b.getBoundingClientRect(); return b.offsetParent || r.height ? `${b.innerText.replace(/\s+/g, " ").trim()} ${r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight && [...b.children].every(e => e.scrollWidth <= e.clientWidth + 1 && e.getBoundingClientRect().right <= r.right)}` : "none" }
   const marked = () => all("[data-picked]").map(e => e.dataset.key.slice(6)).join()
-  for (const v of [55, 54]) if (q(`[data-key="fold orchard v${v}"]`).getAttribute("aria-expanded") === "false") await go(`[data-key="fold orchard v${v}"]`)
+  for (const v of [56, 55, 54]) if (q(`[data-key="fold orchard v${v}"]`).getAttribute("aria-expanded") === "false") await go(`[data-key="fold orchard v${v}"]`)
   out.picks = [bar()]; const step = async x => { await go(x); out.picks.push(`${marked()} | ${bar()}`) }
   await step('[data-key="pick stalled"]'); await step('[data-key="piece #60"] .what'); await step('.apart [data-key="piece #31"] .mark'); q('[data-key="piece #60"] a').addEventListener("click", e => e.preventDefault()); await step('[data-key="piece #60"] a')
   await go('[data-key="copy picked"]'); out.picks.push(q("#toast").textContent); await step('[data-key="ask picked"]'); await wait(40); out.picks.push(bar(), banner(), here().join(" / "))

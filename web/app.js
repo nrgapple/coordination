@@ -816,7 +816,7 @@ function sift(next) {
   lost.sort((a, b) => b.last - a.last)
 }
 const amount = g => g.ahead ? [count(g.ahead, "commit"), g.last < now() - 3600 && [", ", since(g.last, g.ahead > 1 ? "the last " : "", " ago")]] : g.loose > 0 && `${count(g.loose, "file")} changed, no commit yet`
-const line = (i, g = beside.get(call(i))) => ready(i) ? g?.ahead > 0 && `${count(g.ahead, "more commit")} not in it yet` : [standing(i), g && amount(g) && [" · ", amount(g)]]
+const line = (i, g = beside.get(call(i))) => i.state === "merged" ? g?.ahead > 0 && `${count(g.ahead, "more commit")} not in it yet` : [ready(i) ? "Ready" : standing(i), g && amount(g) && [" · ", amount(g)]]
 const rows = (r, items) => items.map(i => piece(call(i), i, r.phase !== "live" && line(i)))
 const things = (r, items = r.items) => h("ul", { class: "items" }, rows(r, items))
 const apart = (some, line) => some.map(g => piece(g.key, g, line(g), { title: g.names.join(", ") }))
@@ -895,18 +895,22 @@ function usually(lives) {
   return all.length > 2 && bar(PARTS.map((_, i) => middle(all.map(p => p[i]))), `What the last ${all.length} usually took`)
 }
 
-function coming(r, i) {
+// Once its checks have begun a release is final (close() in store.rs), and what else is in work stands in the one after it.
+const final = r => r.fixed && ["testing", "passed", "deploying"].includes(r.phase)
+function coming(r, i, next) {
+  const open = next.find(r => !r.fixed) || next.at(-1), rest = r === open
   const at = r.phase === "failed" ? 2 : r.phase === "deploying" ? 4 : STEPS.findIndex(([p]) => p === r.phase)
-  const sure = r.items.filter(i => !i.found), found = r.items.filter(i => i.found), work = found.length + (i ? 0 : busy.length)     // found: nobody promised it for this one
+  const sure = r.items.filter(i => !i.found), found = r.items.filter(i => i.found), work = found.length + (rest ? busy.length : 0)     // found: nobody promised it for this one
   const most = usual(), done = sure.filter(ready), first = [...sure.filter(i => !ready(i)), ...found].sort((a, b) => !!a.found - !!b.found || (b.missed?.length || 0) - (a.missed?.length || 0))
   const bar = r.phase === "testing" && most > 0 && h("progress", { max: Math.round(most), value: Math.min(Math.round(now() - r.since), Math.round(most)), "data-since": r.since, "aria-label": "Checks" })
-  return release(r, i === 0, () => [
+  const tally = final(r) ? [h("b", null, "Final"), `: ${count(sure.length, "change")}. Everything else waits for v${open.version}.`] : `${done.length} of ${count(sure.length, "change")} ready`
+  return release(r, i === 0 || rest, () => [
     h("ol", { class: "steps" }, STEPS.map(([, label], i) => h("li", { class: i < at ? "past" : i === at ? "here" : null, "aria-current": i === at && "step" }, i === 4 && r.phase === "deploying" ? "Deploying" : label))),
     bar, bar && h("p", { class: "usual" }, `The checks usually take about ${span(Math.round(most / 60) * 60)}.`),
     r.note && h("p", { class: "note" }, r.note),
-    sure.length ? [h("p", { class: "tally" }, h("span", null, `${done.length} of ${count(sure.length, "change")} ready`), i === 0 && !kept.get("picks") && h("span", null, "Tap to pick")),
-      things(r, [...first.filter(i => !i.found), ...done])] : h("p", { class: "empty" }, "Nothing is in it yet."),
-    work > 0 && [h("p", { class: "tally" }, `${count(work, "more is", "more are")} in work, for this release or a later one`), h("ul", { class: "items" }, rows(r, first.filter(i => i.found)), !i && atWork())],
+    sure.length ? [h("p", { class: "tally" }, h("span", null, tally), rest && !kept.get("picks") && h("span", null, "Tap to pick")),
+      things(r, [...first.filter(i => !i.found), ...done])] : h("p", { class: "empty" }, final(r) ? `Final. Its commits name no issue. Everything else waits for v${open.version}.` : "Nothing is in it yet."),
+    work > 0 && [h("p", { class: "tally" }, `${count(work, "more is", "more are")} in work, for this release or a later one`), h("ul", { class: "items" }, rows(r, first.filter(i => i.found)), rest && atWork())],
     r.phase !== "planned" && spentOn(r)])
 }
 

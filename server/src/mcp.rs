@@ -38,7 +38,7 @@ fn tools(machines: &[String]) -> Value {
             "name": "release",
             "description": "Plan what goes into a release of your project, and say how far it is. Where a watcher follows git and the checks, that part is recorded by itself.",
             "inputSchema": {"type": "object", "additionalProperties": false, "properties": {
-                "version": {"type": "integer", "description": "Default: the next one"},
+                "version": {"type": "integer", "description": "Default: the next one. Once its checks run, what is added goes into the one after"},
                 "add": {"type": "array", "items": {"type": "object", "additionalProperties": false, "properties": {
                     "issue": int, "title": {"type": "string"}, "by": {"type": "string", "description": "Agent such as A12, default you"},
                     "state": {"enum": ["planned", "working", "ready"]}}}},
@@ -165,10 +165,14 @@ async fn call(store: &Store, who: &Caller<'_>, name: &str, a: &Value) -> Result<
     Ok(match (name, project) {
         ("release", None) => Err("Pass project, the name of its repository.".into()),
         ("release", Some(project)) => match store.release(me, &project, a).await? {
-            Ok(v) => {
+            Ok((v, later)) => {
                 let s = store.state().await?;
-                let line = list(&s["releases"]).find(|r| r["project"] == *project && r["version"].as_i64() == Some(v.into())).map(|r| release_line(s["now"].as_i64().unwrap_or(0), r));
-                Ok(line.unwrap_or_else(|| "ok".into()))
+                let line = |v: i32| list(&s["releases"]).find(|r| r["project"] == *project && r["version"].as_i64() == Some(v.into())).map(|r| release_line(s["now"].as_i64().unwrap_or(0), r));
+                let mut out = line(v).unwrap_or_else(|| "ok".into());
+                if let Some(later) = later {
+                    out += &format!("\nThe checks of v{v} have begun, so what is not in it waits for v{later}.\n{}", line(later).unwrap_or_default());
+                }
+                Ok(out)
             }
             Err(e) => Err(e),
         },

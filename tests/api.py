@@ -214,7 +214,25 @@ try:
     is_([names(12), names(11)[9]], [{}, 'planned'])
     testing = dict(sha='b'*40, phase='testing', at=t-100, items=[dict(issue=2, title='Two, as on GitHub'), dict(issue=6, title='Six')])
     watch(release=dict(live=[v10], candidate=testing, ready=[]))
-    is_([release(11)['phase'], names(11)], ['testing', {2: 'merged', 3: 'ready', 'Loose end': 'planned', 9: 'planned', 6: 'merged'}])
+    # Once its checks run it is what it is. What is not in it waits for the next one, and so does whatever comes now.
+    waiting = {3: 'planned', 'Loose end': 'planned', 9: 'planned'}
+    is_([release(11)['phase'], release(11)['fixed'], names(11), names(12), 'fixed' in release(12)], ['testing', True, {2: 'merged', 6: 'merged'}, waiting, False])
+    said = tool('release', version=11, add=[dict(issue=7, title='Seven'), dict(issue=6)])[0].splitlines()
+    is_([said[0].split(': ')[1], said[1], names(11), names(12)], ['#2, #6', 'The checks of v11 have begun, so what is not in it waits for v12.', {2: 'merged', 6: 'merged'}, {**waiting, 7: 'planned'}])
+    busy = dict(threads=[dict(id='kid', title='Ball parks', parent='boss', state='working', began=time.time() + 1, changed=time.time())], work=[dict(who='kid', hands=[2, 5], made=[])])
+    eight = dict(issue=8, title='Eight')
+    watch(release=dict(live=[v10], candidate=testing, ready=[eight, dict(issue=7, title='Seven')]), **busy)
+    is_([names(11), names(12)], [{2: 'merged', 6: 'merged'}, {**waiting, 7: 'ready', 8: 'ready', 5: 'working', 86: 'working'}])
+    # Put together anew it has two more of them. The others go on waiting, but for what is put into it before the checks run again.
+    more = dict(testing, sha='c'*40, phase='combining', items=[*testing['items'], eight, dict(issue=5, title='Five')])
+    watch(release=dict(live=[v10], candidate=more, ready=[]), **busy)
+    is_([names(11), names(12)], [{n: 'merged' for n in (2, 6, 8, 5)}, {**waiting, 7: 'ready', 86: 'working'}])
+    is_([tool('release', version=11, add=[dict(issue=7)])[1], names(11)[7], 7 in names(12)], [False, 'planned', False])
+    tool('now', agent='kid', text='Both are in', state='done')
+    watch(release=dict(live=[v10], candidate=testing, ready=[]), work=[])
+    is_([names(11), names(12)], [{2: 'merged', 6: 'merged'}, {**waiting, 7: 'planned', 8: 'planned', 5: 'planned'}])
+    tool('release', version=11, drop=[7, 8, 5])
+    is_(names(12), waiting)
     # The coordinator's word holds until something really changes.
     tool('release', phase='combining', note='Waiting for the park')
     watch(release=dict(live=[v10], candidate=testing, ready=[]))
@@ -225,12 +243,12 @@ try:
     for _ in range(2):  # twice changes nothing
         watch(release=dict(live=[v10, v11], candidate=None, ready=[]))
     is_([release(11)['phase'], names(11)], ['live', {2: 'live', 6: 'live'}])
-    is_(names(12), {3: 'planned', 'Loose end': 'planned', 9: 'planned'})
+    is_(names(12), waiting)
     # Which releases went out without it: the one it stood in, not the later one it was taken out of before.
     missed = lambda v: {i.get('issue', i['title']): i.get('missed') for i in release(v)['items']}
     is_([missed(12), missed(11)], [{3: [11], 'Loose end': [11], 9: [11]}, {2: None, 6: None}])
     steps = [e['text'].split('. ')[0] for e in log('orchard', 'v11') if e['kind'] == 'release'][::-1]
-    is_(steps, ['Planned', 'In testing', 'Note: Waiting for the park', 'Being combined', 'Checks passed', 'Deploying', 'Live'])
+    is_(steps, ['Planned', 'In testing', 'Being combined', 'In testing', 'Note: Waiting for the park', 'Being combined', 'Checks passed', 'Deploying', 'Live'])
     told = [e['text'] for e in log('orchard', 'v11')]
     assert 'Loose end moved from v11 to v12' in told and 'Added: #2 Two (planned)' in told, told
     is_(names(10), {1: 'live'})

@@ -307,9 +307,6 @@ impl Store {
             fresh = true;
         }
         let next = if fresh { carry(tx, project).await? } else { next(tx, project).await? };
-        for ready in items(&seen["ready"]) {
-            tx.execute(&format!("{PUT_ITEM} on conflict {} do update set state = excluded.state, found = false where items.found", ready.same()), &[&project, &next, &ready.issue, &ready.title, &"ready", &None::<i32>]).await?;
-        }
         // The phase follows git and the running checks, but only when these change. In between the coordinator's word counts.
         let candidate = &seen["candidate"];
         let phase = candidate["phase"].as_str().filter(|p| PHASES.contains(p)).unwrap_or("planned");
@@ -322,11 +319,21 @@ impl Store {
             step(tx, project, next, phase, sha, candidate["at"].as_f64()).await?;
         }
         self.settle(tx, project, next, &items(&candidate["items"]), "merged").await?;
-        hands(tx, project, next).await
+        let open = close(tx, project, next).await?;
+        // Finished and handed over, but not in it yet.
+        for ready in items(&seen["ready"]) {
+            tx.execute(&format!("insert into items (project, release, issue, title, state, moved) values ($1, $2, $3, $4, 'ready', $5)
+                on conflict {} do update set state = excluded.state, found = false, moved = items.moved or excluded.moved where items.state in ('planned', 'working')", ready.same()),
+                &[&project, &open, &ready.issue, &ready.title, &(open > next)]).await?;
+        }
+        hands(tx, project, next, open).await
     }
 
     /// What git says is in a release is in it, and nothing else is.
     async fn settle(&self, tx: &Transaction<'_>, project: &str, version: i32, found: &[Item], state: &str) -> Result<(), Fault> {
+        let issues: Vec<_> = found.iter().filter_map(|i| i.issue).collect();
+        tx.execute("update items i set release = $2, moved = false where project = $1 and release = $2 + 1 and (moved or found) and issue = any($3)
+                      and not exists (select 1 from items j where j.project = $1 and j.release = $2 and j.issue = i.issue)", &[&project, &version, &issues]).await?;
         let mut ids = vec![];
         for i in found {
             let q = format!("{PUT_ITEM} on conflict {} do update set state = excluded.state, title = excluded.title, found = false returning id", i.same());
@@ -407,8 +414,8 @@ impl Store {
         Ok(Ok(answer))
     }
 
-    /// Plans a release or moves it on. Err is for the agent to read.
-    pub async fn release(&self, id: Option<&str>, project: &str, a: &Value) -> Result<Result<i32, String>, Fault> {
+    /// Plans a release or moves it on. Returns which one, and the one after it if that got what was to be added. Err is for the agent to read.
+    pub async fn release(&self, id: Option<&str>, project: &str, a: &Value) -> Result<Result<(i32, Option<i32>), String>, Fault> {
         let mut db = self.db().await?;
         let tx = db.transaction().await?;
         if tx.query_opt("select 1 from projects where key = $1", &[&project]).await?.is_none() {
@@ -434,6 +441,9 @@ impl Store {
             Some(id) => tx.query_opt("select n from agents where id = $1 and leads is null", &[&id]).await?.map(|r| r.get::<_, i32>(0)),
             None => None,
         };
+        // What is not in it when its checks begin comes too late.
+        let shut: bool = tx.query_one(&format!("select {UNDER_WAY} and {WATCHED} from releases where project = $1 and version = $2"), &[&project, &version]).await?.get(0);
+        let mut later = None;
         for raw in a["add"].as_array().into_iter().flatten() {
             let Some(i) = items(&json!([raw])).pop() else { return Ok(Err("Each item needs an issue number or a title.".into())) };
             let state = raw["state"].as_str().filter(|s| ["planned", "working", "ready"].contains(s)).unwrap_or("planned");
@@ -443,16 +453,22 @@ impl Store {
                 Some(n) => return Ok(Err(format!("There is no A{n}."))),
                 None => caller,
             };
+            let is_in = tx.query_opt("select 1 from items where project = $1 and release = $2 and issue = $3 and state = 'merged'", &[&project, &version, &i.issue]).await?.is_some();
+            let to = if shut && !is_in { version + 1 } else { version };
+            if to > version {
+                later = Some(to);
+                tx.execute("insert into releases (project, version) values ($1, $2) on conflict do nothing", &[&project, &to]).await?;
+            }
             // Something planned for one release and then for another has moved.
-            tx.execute("delete from items i using releases r where r.project = $1 and i.project = $1 and r.version = i.release and r.phase <> 'live' and i.release <> $2
+            tx.execute("delete from items i using releases r where r.project = $1 and i.project = $1 and r.version = i.release and r.phase <> 'live' and i.release <> $2 and i.state <> 'merged'
                           and (i.issue = $3 or ($3::int is null and i.title = $4))",
-                &[&project, &version, &i.issue, &i.title]).await?;
-            let q = format!("{PUT_ITEM} on conflict {} do update set found = false, agent = coalesce(excluded.agent, items.agent),
+                &[&project, &to, &i.issue, &i.title]).await?;
+            let q = format!("{PUT_ITEM} on conflict {} do update set found = false, moved = false, agent = coalesce(excluded.agent, items.agent),
                 state = case when items.state = 'merged' then items.state else excluded.state end,
                 title = case when excluded.title like 'Issue %' then items.title else excluded.title end", i.same());
-            tx.execute(&q, &[&project, &version, &i.issue, &i.title, &state, &by]).await?;
+            tx.execute(&q, &[&project, &to, &i.issue, &i.title, &state, &by]).await?;
         }
-        tx.execute("delete from items where project = $1 and release = $2 and issue = any($3)", &[&project, &version, &numbers(&a["drop"])]).await?;
+        tx.execute("delete from items where project = $1 and (release = $2 or moved and release = $2 + 1) and issue = any($3)", &[&project, &version, &numbers(&a["drop"])]).await?;
         if a["note"].is_string() {
             tx.execute("update releases set note = $3 where project = $1 and version = $2", &[&project, &version, &line(&a["note"], 300)]).await?;
         }
@@ -468,12 +484,14 @@ impl Store {
                 tx.execute("update releases set live_at = now() where project = $1 and version = $2", &[&project, &version]).await?;
                 tx.execute("update items set state = 'live' where project = $1 and release = $2", &[&project, &version]).await?;
                 carry(&tx, project).await?;
+            } else {
+                close(&tx, project, next).await?;
             }
         }
         entitle(&tx, project).await?;
         tx.commit().await?;
         self.changed();
-        Ok(Ok(version))
+        Ok(Ok((version, later)))
     }
 
     /// What happened, the latest first: of one agent (A12), one release (v154) of a project, a project, or everywhere.
@@ -546,8 +564,9 @@ async fn remember(tx: &Transaction<'_>, key: &str, value: &str) -> Result<(), Fa
 }
 
 /// Who works on what, without anybody having to report it: from the commits, the issues linked in T3 and what the agents say.
-/// What is being worked on stands in the next release, marked as found, unless somebody planned it for a later one. Whatever is in a release gets the name of who made it.
-async fn hands(tx: &Transaction<'_>, project: &str, next: i32) -> Result<(), Fault> {
+/// What is being worked on stands in the release that still takes something, marked as found, unless git has it in the next one or somebody
+/// planned it for a later one. Whatever is in a release gets the name of who made it.
+async fn hands(tx: &Transaction<'_>, project: &str, next: i32, open: i32) -> Result<(), Fault> {
     // The commits of whoever puts releases together name everybody's issues, so that word counts last.
     const TOLD: &str = r"with told as (
         select a.n, w.issue, w.how, a.leads is not null as leads, a.said, a.flag is distinct from 'done' and w.how <> 3 and (w.how > 1 or a.leads is null) as busy
@@ -558,11 +577,11 @@ async fn hands(tx: &Transaction<'_>, project: &str, next: i32) -> Result<(), Fau
       at_work as (select distinct on (issue) issue, n from told where busy and coalesce((select v @> to_jsonb(issue) from open), true) order by issue, leads, how desc, said desc nulls last)";
     let and = |q: &str| format!("{TOLD} {q}");
     tx.execute(&and("delete from items where project = $1 and release = $2 and found and state = 'working'
-        and (issue not in (select issue from at_work) or issue in (select issue from items where project = $1 and release > $2))"), &[&project, &next]).await?;
-    tx.execute(&and("update items i set state = 'working', agent = coalesce(i.agent, w.n) from at_work w where i.project = $1 and i.release >= $2 and i.issue = w.issue and i.state = 'planned'"), &[&project, &next]).await?;
+        and (issue not in (select issue from at_work) or issue in (select issue from items where project = $1 and (release > $2 or state = 'merged')))"), &[&project, &open]).await?;
+    tx.execute(&and("update items i set state = 'working', agent = coalesce(i.agent, w.n) from at_work w where i.project = $1 and i.release >= $2 and i.issue = w.issue and i.state = 'planned'"), &[&project, &open]).await?;
     tx.execute(&and("insert into items (project, release, issue, title, state, agent, found)
         select $1, $2, issue, coalesce((select left(value::jsonb ->> issue::text, 200) from meta where key = 'titles:' || $1), 'Issue ' || issue), 'working', n, true from at_work w
-        where not exists (select 1 from items i where i.project = $1 and i.release >= $2 and i.issue = w.issue) order by issue"), &[&project, &next]).await?;
+        where not exists (select 1 from items i where i.project = $1 and (i.release >= $2 or i.state = 'merged') and i.issue = w.issue) order by issue"), &[&project, &open]).await?;
     tx.execute(&and("update items i set agent = b.n from (select distinct on (issue) issue, n from told order by issue, leads, how desc, said desc nulls last) b
         where i.project = $1 and i.release >= $2 and i.issue = b.issue and i.agent is null"), &[&project, &next]).await?;
     Ok(())
@@ -582,6 +601,29 @@ async fn next(tx: &Transaction<'_>, project: &str) -> Result<i32, Fault> {
     tx.execute("insert into releases (project, version) values ($1, $2) on conflict do nothing", &[&project, &next]).await?;
     Ok(next)
 }
+
+/// Once its checks have begun a release is what it is, and whatever is not in it waits for the one after. Returns the one that still takes something.
+/// Where no watcher says what git has, what somebody put into it is in it.
+async fn close(tx: &Transaction<'_>, project: &str, next: i32) -> Result<i32, Fault> {
+    let r = tx.query_one(&format!("select fixed, {UNDER_WAY}, {WATCHED} from releases where project = $1 and version = $2"), &[&project, &next]).await?;
+    let (fixed, under_way, watched): (bool, bool, bool) = (r.get(0), r.get(1), r.get(2));
+    if !fixed && !under_way {
+        return Ok(next);
+    }
+    if !fixed {
+        tx.execute("update releases set fixed = true where project = $1 and version = $2", &[&project, &next]).await?;
+    }
+    tx.execute("insert into releases (project, version) values ($1, $2) on conflict do nothing", &[&project, &(next + 1)]).await?;
+    if under_way {
+        tx.execute("update items i set release = $2 + 1, moved = true, state = case when found then state else 'planned' end
+                    where project = $1 and release = $2 and state <> 'merged' and (found or $3)
+                      and not exists (select 1 from items j where j.project = $1 and j.release > $2 and (j.issue = i.issue or j.title = i.title))", &[&project, &next, &watched]).await?;
+        tx.execute("delete from items where project = $1 and release = $2 and state <> 'merged' and (found or $3)", &[&project, &next, &watched]).await?;
+    }
+    Ok(next + 1)
+}
+const UNDER_WAY: &str = "phase in ('testing', 'passed', 'deploying')";
+const WATCHED: &str = "exists (select 1 from meta where key = 'candidate:' || $1)";
 
 /// After a release went live: whatever was planned for it or an earlier one and is not in it waits for the next.
 async fn carry(tx: &Transaction<'_>, project: &str) -> Result<i32, Fault> {
