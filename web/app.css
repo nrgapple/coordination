@@ -27,6 +27,8 @@
 body, h1, h2, h3, p, ul, ol { margin: 0 }
 ul, ol { padding: 0; list-style: none }
 /* --view is the width that is seen, set in app.js, --strip what the panel takes of it, --edge the margin and --room the rest. */
+/* It is an app: the page does not zoom, only the tree does. */
+body, #side, [popover] { touch-action: pan-x pan-y }
 body { --strip: 0rem; --edge: 1rem; --room: calc(var(--view, 100vw) - var(--strip) - 2 * var(--edge)); color: var(--ink); background: var(--bg); font-variant-numeric: tabular-nums; overflow-wrap: break-word }
 a { color: inherit }
 button {
@@ -470,7 +472,11 @@ progress::-moz-progress-bar { background: var(--tone) }
 /* The page itself is as wide as the tree, so that a finger moves both ways at once. A tree that scrolls inside the page would take
    only one of the two. All that is not the tree stays where it is while the page goes sideways: it sticks to the left, for which it
    has to stand in the body itself, and so the boxes around it are none here. */
-body[data-across] { width: max-content; min-width: 100% }
+body[data-across] { display: flow-root; width: max-content; min-width: 100%; min-height: 100dvh }
+[data-pulled], [data-pulled] * { cursor: grabbing !important; user-select: none }
+/* A finger moves it like a map (app.js). By itself the browser keeps to the direction a finger began with. */
+body[data-across] { touch-action: none }
+[data-across] #tree { transform-origin: 0 0 }
 [data-across] :is(#page, main, #agents) { display: contents }
 [data-across] :is(#page > header, #needs, #filters:not([popover])) { position: sticky; left: calc(var(--strip) + var(--edge)); width: var(--room); margin-left: calc(var(--strip) + var(--edge)); margin-right: 0 }
 [data-across] #page > #bar { left: 0; width: var(--view, 100vw); margin: 0 }

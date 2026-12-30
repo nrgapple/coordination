@@ -440,7 +440,7 @@ const you = kids => h("li", { class: "me" }, h("div", { class: "you" }, guest ? 
 // A dashed line with a point at its end from whoever waits to whom they wait for, beside the others.
 let gap = 0   // between one card and the next beside it
 function dashed(a, box) {
-  const [one, two] = [a.n, a.waits].map(n => $(`A${n}`)?.firstElementChild.getBoundingClientRect())
+  const [one, two] = [a.n, a.waits].map(n => $(`A${n}`)?.firstElementChild).map(c => c && rect(c))
   if (!one || !two) return []
   const right = one.right <= two.left, left = two.right <= one.left, n = v => v.toFixed(1)
   const x0 = (left ? one.left : one.right) - box.left, x1 = (right ? two.left : two.right) - box.left, way = right ? 1 : -1, bend = right || left ? Math.max(24, Math.abs(x1 - x0) / 2) : Math.max(30, gap * .58)
@@ -453,39 +453,152 @@ function airy() {
   const tree = $("wood").querySelector(".across"), ends = tree?.querySelectorAll(".next > li:not(:has(> .slim, > .next))").length
   if (!ends || !tree.offsetParent) return
   tree.style.setProperty("--air", "0px")
-  const free = innerHeight - 40 - tree.getBoundingClientRect().bottom - scrollY
+  const r = tree.getBoundingClientRect(), free = innerHeight - 40 - r.top - r.height / scale() - scrollY
   tree.style.setProperty("--air", `${Math.max(0, Math.min(18, free / ends / 2)).toFixed(1)}px`)
 }
 // In that tree the whole page moves, in both directions. A card is brought into the middle of what is seen of it, also the last one
 // on the right, where the page then goes on for a while (--beyond). One that is too big begins at the edge.
 function centre(card) {
-  const root = document.documentElement, tree = $("tree")
+  halt()
+  const root = document.documentElement, tree = $("tree"), seen = card.getBoundingClientRect()
   tree.style.setProperty("--beyond", "0px")
+  if (zoom < 1) enlarge(1, seen.left + seen.width / 2, seen.top + Math.min(seen.height / 2, 40))   // it is there to be read
+  fit()
   const c = card.getBoundingClientRect(), left = tree.getBoundingClientRect().left + scrollX - 8, above = wide.matches ? 8 : $("bar").offsetHeight + 8
   const go = (at, size, from, all) => at - from - Math.max(0, (all - from - size) / 2)
   const x = Math.max(0, scrollX + go(c.left, c.width, left, root.clientWidth)), y = scrollY + go(c.top, c.height, above, innerHeight)
-  tree.style.setProperty("--beyond", `${Math.max(0, Math.ceil(x + root.clientWidth - root.scrollWidth))}px`)
+  tree.style.setProperty("--beyond", `${Math.max(0, Math.ceil((x + root.clientWidth - root.scrollWidth) / zoom))}px`)
+  fit()
   scrollTo({ left: x, top: y, behavior: calm() })
 }
+// The tree is a map: a finger drags it from anywhere, in every direction whichever it began with, and it glides on when it is let
+// go, as fast and as long as an iPhone does it. Two fingers make it larger or smaller, and nothing else on the page. A mouse drags
+// it where no card is.
+let zoom = 1
+const scale = () => across() ? zoom : 1
+const rect = e => {   // as if nothing were zoomed
+  const r = e.getBoundingClientRect(), z = scale()
+  return { left: r.left / z, right: r.right / z, top: r.top / z, bottom: r.bottom / z, width: r.width / z, height: r.height / z }
+}
+// It is only drawn larger or smaller. The page has to have room for what is seen of it.
+function fit() {
+  const tree = $("tree"), z = scale()
+  tree.style.transform = z === 1 ? "" : `scale(${z})`
+  tree.style.marginRight = z === 1 ? "" : `${tree.offsetWidth * (z - 1)}px`
+  tree.style.marginBottom = z === 1 ? "" : `${tree.offsetHeight * (z - 1)}px`
+}
+const pan = { id: null, glide: 0, still: true }, fingers = new Map()
+let pinch
+function pull(x, y) {
+  const root = document.documentElement
+  pan.x = Math.max(0, Math.min(root.scrollWidth - root.clientWidth, x)); pan.y = Math.max(0, Math.min(root.scrollHeight - innerHeight, y))
+  scrollTo({ left: pan.x, top: pan.y, behavior: "instant" })
+}
+const under = (x, y) => (r => [(x - r.left) / zoom, (y - r.top) / zoom])($("tree").getBoundingClientRect())
+function enlarge(to, x, y, [px, py] = under(x, y)) {   // what was under the fingers stays there
+  const tree = $("tree"), was = tree.getBoundingClientRect(), root = document.documentElement
+  const all = Math.min(1, root.clientWidth / (was.left + scrollX + tree.offsetWidth), (innerHeight - was.top - scrollY) / tree.offsetHeight)   // no smaller than it takes to see everything
+  zoom = Math.max(.25, all, Math.min(2, to))
+  if (Math.abs(zoom - 1) < .04) zoom = 1
+  fit()
+  const r = tree.getBoundingClientRect()
+  pull(r.left + scrollX + px * zoom - x, r.top + scrollY + py * zoom - y)
+}
+function halt() {
+  const was = pan.glide
+  cancelAnimationFrame(pan.glide); pan.glide = 0
+  return was
+}
+function glide(vx, vy) {   // in points a millisecond
+  let last = performance.now()
+  const step = now => {
+    const t = Math.min(50, Math.max(0, now - last)), x = pan.x + vx * t, y = pan.y + vy * t
+    last = now; pull(x, y)
+    if (pan.x !== x) vx = 0
+    if (pan.y !== y) vy = 0
+    vx *= .998 ** t; vy *= .998 ** t
+    pan.glide = Math.hypot(vx, vy) > .02 && across() ? requestAnimationFrame(step) : 0
+  }
+  pan.glide = requestAnimationFrame(step)
+}
+const grab = (id, t, x, y, on) => Object.assign(pan, { id, on, x: scrollX, y: scrollY, at: [[t, x, y]] })
+const both = () => (([a, b]) => [Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2])([...fingers.values()])
+addEventListener("pointerdown", e => {
+  if (e.isPrimary) { pan.still = !halt(); fingers.clear() }   // whoever stops it with a tap means no card
+  const mouse = e.pointerType === "mouse"
+  if (!across() || e.target.closest?.("#side, #veil, [popover]") || mouse && (e.button || e.target.closest?.(".card, button, a"))) return
+  if (!mouse) fingers.set(e.pointerId, [e.clientX, e.clientY])
+  if (fingers.size < 2) return grab(e.pointerId, e.timeStamp, e.clientX, e.clientY, false)
+  pan.id = null; pan.still = false
+  const [far, x, y] = both()
+  if (fingers.size === 2) pinch = { far, zoom, spot: under(x, y) }
+})
+addEventListener("pointermove", e => {
+  if (fingers.has(e.pointerId)) fingers.set(e.pointerId, [e.clientX, e.clientY])
+  if (pinch && fingers.size === 2) {
+    const [far, x, y] = both()
+    return enlarge(pinch.zoom * far / pinch.far, x, y, pinch.spot)
+  }
+  if (e.pointerId !== pan.id) return
+  const [, x, y] = pan.at.at(-1)
+  if (!pan.on) {
+    if (Math.hypot(e.clientX - x, e.clientY - y) < 6) return
+    grab(pan.id, e.timeStamp, e.clientX, e.clientY, true); pan.still = false
+    document.body.toggleAttribute("data-pulled", e.pointerType === "mouse")
+    return
+  }
+  pull(pan.x + x - e.clientX, pan.y + y - e.clientY)
+  pan.at.push([e.timeStamp, e.clientX, e.clientY])
+  while (pan.at.length > 2 && e.timeStamp - pan.at[0][0] > 90) pan.at.shift()
+})
+for (const end of ["pointerup", "pointercancel"]) addEventListener(end, e => {
+  fingers.delete(e.pointerId)
+  if (pinch && fingers.size < 2) {   // the finger that is left goes on dragging
+    pinch = null
+    for (const [id, [x, y]] of fingers) grab(id, e.timeStamp, x, y, true)
+    return
+  }
+  if (e.pointerId !== pan.id) return
+  const [t0, x0, y0] = pan.at[0], [t1, x1, y1] = pan.at.at(-1), t = Math.max(8, t1 - t0)
+  if (pan.on && end === "pointerup" && e.timeStamp - t1 < 60 && Math.hypot(x0 - x1, y0 - y1) / t > .1) glide((x0 - x1) / t, (y0 - y1) / t)
+  pan.id = null; pan.on = false
+  document.body.removeAttribute("data-pulled")
+})
+addEventListener("click", e => {   // the end of a drag opens nothing
+  if (!pan.still && e.detail) { e.preventDefault(); e.stopPropagation() }
+  pan.still = true
+}, true)
+// Safari zooms the page with two fingers whatever the page says, unless it is told here. On a Mac these come from the trackpad.
+for (const kind of ["gesturestart", "gesturechange"]) addEventListener(kind, e => {
+  e.preventDefault()
+  if (fingers.size || !across()) return
+  if (kind === "gesturestart") pan.pinch = [zoom, under(e.clientX, e.clientY)]
+  else if (pan.pinch) enlarge(pan.pinch[0] * e.scale, e.clientX, e.clientY, pan.pinch[1])
+}, { passive: false })
+$("tree").addEventListener("wheel", e => {
+  if (!e.ctrlKey || !across()) return
+  e.preventDefault(); halt(); enlarge(zoom * Math.exp(-e.deltaY / 100), e.clientX, e.clientY)
+}, { passive: false })
 const LINE = { working: "go", blocked: "stop", lost: "lost" }
 function wires() {
-  const box = $("wires").getBoundingClientRect(), flat = document.body.hasAttribute("data-across"), lines = { idle: [], lost: [], go: [], stop: [] }
+  fit()
+  const box = rect($("wires")), flat = document.body.hasAttribute("data-across"), lines = { idle: [], lost: [], go: [], stop: [] }
   if (!$("wood").offsetParent) return
   const half = card => roomy.matches ? card.height / 2 : Math.min(card.height / 2, 44)   // on a phone the head of a card that is unfolded
   for (const li of $("wood").querySelectorAll(":is(.next, .team) > li")) {
-    const one = li.firstElementChild, from = li.parentElement.parentElement.firstElementChild.getBoundingClientRect(), to = one.getBoundingClientRect()
+    const one = li.firstElementChild, from = rect(li.parentElement.parentElement.firstElementChild), to = rect(one)
     const looks = (one.dataset.look ? [one] : [...li.querySelectorAll(":scope > .team > li > .card")]).map(c => LINE[c.dataset.look])
     const kind = ["stop", "go", "lost"].find(k => looks.includes(k)) || "idle"
     const x = to.left - box.left, y = to.top - box.top + (flat ? half(to) : to.height < 52 ? to.height / 2 : 15), n = v => v.toFixed(1)
     const hop = li.querySelector(":scope > .hop")
-    if (hop) hop.style.top = `${(to.top + half(to) - li.getBoundingClientRect().top).toFixed(1)}px`
+    if (hop) hop.style.top = `${(to.top + half(to) - rect(li).top).toFixed(1)}px`
     let d
     if (flat) {   // one swing from the middle of the card into the next, and straight where a badge sits on it
       const x0 = from.right - box.left, y0 = from.top + half(from) - box.top, end = x - Math.min(hop ? 36 : 6, (x - x0) * .45), m = (x0 + end) / 2
       gap = x - x0
       d = `M${n(x0)} ${n(y0)}` + (Math.abs(y - y0) < 1 ? `H${n(x)}` : `C${n(m)} ${n(y0)} ${n(m)} ${n(y)} ${n(end)} ${n(y)}H${n(x)}`)
     } else {
-      const post = li.getBoundingClientRect().left - box.left - 8
+      const post = rect(li).left - box.left - 8
       d = `M${n(post)} ${n(from.bottom - box.top)}V${n(y - 8)}Q${n(post)} ${n(y)} ${n(post + 8)} ${n(y)}H${n(x)}`
     }
     lines[kind].push([li.id || `${li.parentElement.parentElement.id} ${li.className}`, d])
@@ -551,7 +664,7 @@ function view(doing, details) {
 }
 function turn() {
   const on = !across()
-  $("tree").style.setProperty("--beyond", "0px")
+  $("tree").style.setProperty("--beyond", "0px"); zoom = 1
   if (on) half = "agents"
   if (on && !wide.matches && kept.get("details") == null) show.details = false   // more of the tree fits like that
   choose("across", on)

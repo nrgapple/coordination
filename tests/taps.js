@@ -20,7 +20,7 @@ setTimeout(() => (async () => {
   // Every line ends at the card it leads to, also after something has moved.
   const lines = () => [all("#wires g:not(.flow, .waits) path").length === all("#wood :is(.next, .team) > li").length, all("#wires g:not(.flow, .waits) path").every(p => {
     const end = p.getPointAtLength(p.getTotalLength()), at = q("#wires").getBoundingClientRect(), card = (document.getElementById(p.dataset.key) || {}).firstElementChild?.getBoundingClientRect()
-    return !card || Math.abs(at.left + end.x - card.left) < 1.5 && at.top + end.y > card.top && at.top + end.y < card.bottom
+    const z = scale(); return !card || Math.abs(at.left + end.x * z - card.left) < 1.5 && at.top + end.y * z > card.top && at.top + end.y * z < card.bottom
   }), ["go", "flow", "stop", "lost"].map(k => all(`#wires .${k} path`).length)].join(" ")
   out.lines = [lines()]
   // Who waits for whom, what came of the work, and who changes the same files
@@ -90,7 +90,11 @@ setTimeout(() => (async () => {
     // The page moves in both directions, and only the tree goes along sideways
     await go('[data-key="view Details"]'); const at = () => ["header", "#needs", innerWidth < 656 ? "#bar" : "#filters"].map(x => Math.round(q(x).getBoundingClientRect().left)).join(), here = at(), first = box("#A5").left
     scrollTo(0, 0); await wait(60); const from = [at(), box("#A5").left]; scrollTo(90, 160); await wait(60); out.moves = [scrollX, scrollY, at() === from[0] && at() === here, Math.round(from[1] - box("#A5").left), document.documentElement.scrollWidth > innerWidth].join(" "); scrollTo(0, 0)
-    await go('[data-key="A3"]'); await go('[data-key="A3"]')
+    // It is a map: a finger that began up and down goes sideways without being lifted, and two make the tree smaller around them
+    const touch = (kind, x, y, pointerId = 1) => q("#tree").dispatchEvent(new PointerEvent(`pointer${kind}`, { pointerId, isPrimary: pointerId === 1, pointerType: "touch", clientX: x, clientY: y, bubbles: true, cancelable: true }))
+    touch("down", 300, 400); touch("move", 300, 390); for (let i = 1; i <= 6; i++) touch("move", 300, 390 - i * 10); const up = [scrollX, scrollY]; for (let i = 1; i <= 6; i++) touch("move", 300 - i * 10, 330); out.map = [up.join(), [scrollX, scrollY].join()]; await wait(80); touch("up", 240, 330)
+    touch("down", 200, 300); touch("down", 300, 400, 2); touch("move", 225, 325); touch("move", 275, 375, 2); out.map.push(zoom, Math.round(q("#A5 > .card").getBoundingClientRect().width / q("#A5 > .card").offsetWidth * 100)); wires(); out.lines.push(lines()); touch("up", 275, 375, 2); touch("up", 225, 325)
+    enlarge(1, 0, 0); scrollTo(0, 0); await go('[data-key="A3"]'); await go('[data-key="A3"]')
     const tall = box("#A5").height; if (!q("#A3 .more")) await go('[data-key="A3"]')
     await go('[data-key="view Title"]'); out.allFold = !q("#tree .more"); await go('[data-key="A3"]'); out.oneUnfolds = !!q("#A3 .more"); await go('[data-key="A3"]')
     out.small = [box("#A5").height < tall * .8, !q("#A5 .now"), q("#A5 .meta").textContent, all("#tree .card").every(c => c.querySelector(".spot, .at")), CHOSEN.details].join(" "); out.lines.push(lines()); out.calm = !q("#tree .strip") && !!q("#A5 .ring")
