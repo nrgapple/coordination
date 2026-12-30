@@ -186,6 +186,18 @@ impl Store {
             "update machines set seen = now(), load = $2, jobs = $3, env = coalesce($4, env), clashes = $5 where id = $1",
             &[&machine, &(seen["load"].as_f64().map(|l| l as f32)), &jobs, &seen["env"].as_str(), &clashes],
         ).await?;
+        // A project that could not be looked at is missing here, and keeps what it had.
+        let branches: serde_json::Map<String, Value> = seen["branches"].as_object().into_iter().flatten().take(60).filter_map(|(key, list)| {
+            let list = list.as_array()?.iter().take(60).filter_map(|b| {
+                let many = |k: &str| b[k].as_i64().unwrap_or(0).clamp(0, 1_000_000);
+                Some(json!({"name": line(&b["name"], 120)?, "ahead": many("ahead"), "behind": many("behind"), "loose": many("loose"), "since": b["since"].as_i64(), "last": b["last"].as_i64(),
+                    "issues": numbers(&b["issues"]).into_iter().take(5).collect::<Vec<_>>(), "who": b["who"].as_str().filter(|w| w.len() < 400)}))
+            }).collect::<Vec<_>>();
+            Some((slug(&json!(key))?, json!(list)))
+        }).collect();
+        if !branches.is_empty() {
+            tx.execute("update machines set branches = branches || $2 where id = $1", &[&machine, &Value::Object(branches)]).await?;
+        }
         for (key, p) in seen["projects"].as_object().into_iter().flatten().take(200) {
             let Some(key) = slug(&json!(key)) else { continue };
             listed(&tx, &key).await?;
@@ -378,6 +390,16 @@ impl Store {
             let files: Vec<String> = r.get::<_, Value>(1).as_array().into_iter().flatten().take(5).filter_map(|f| f.as_str().map(str::to_string)).collect();
             answer += &format!(". A{} changes the same, git cannot combine it: {}", r.get::<_, i32>(0), files.join(", "));
         }
+        // Its icon. The question comes last and seldom.
+        let row = tx.query_one("select jsonb_build_object('title', title, 'now', now, 'short', short, 'leads', leads), coalesce(did, 'null'), coalesce(icon, 'null'), extract(epoch from now())::bigint,
+                                  coalesce((select name from projects where key = agents.project), '') from agents where id = $1", &[&id]).await?;
+        let (seen, did, kept): (Value, Value, Value) = (row.get(0), row.get(1), row.get(2));
+        let said = a["icon"].as_str().map(str::trim).filter(|i| !i.is_empty());
+        let (icon, question) = crate::kinds::heard(&kept, said, &seen, row.get(4), &did, row.get(3), flag.is_none() && !title.is_empty());
+        if icon != kept {
+            tx.execute("update agents set icon = $2 where id = $1", &[&id, &icon]).await?;
+        }
+        answer += &question.map(|q| format!(". {q}")).unwrap_or_default();
         tx.commit().await?;
         self.changed();
         Ok(Ok(answer))

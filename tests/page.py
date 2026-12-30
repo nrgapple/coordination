@@ -75,7 +75,12 @@ def evening():
         dict(id='air', name='MacBook Air', kind='laptop', env='env-air', seen=t - 9, load=.81, jobs=['animations for v55', 'cameras for v55', 'fences for maps', '2 waiting']),
         dict(id='pc', name='Workstation', kind='tower', env='env-pc', seen=t - 700, load=.4, jobs=[])],
         releases=[dict(project='orchard', version=56, phase='planned', since=t - 4000, items=[dict(issue=54, title='New music for the harvest', state='planned')]),
-                  dict(project='orchard', version=55, phase='testing', since=t - 190, tested=t - 190, note='Two new maps. Goes out tonight if the checks pass.', items=items)] + live)
+                  dict(project='orchard', version=55, phase='testing', since=t - 190, tested=t - 190, note='Two new maps. Goes out tonight if the checks pass.', items=items)] + live,
+        branches=[dict(project='orchard', name='feat/lanterns-62', ahead=16, behind=41, since=t - 190000, last=t - 1300, issues=[62], title='Lanterns along the paths at night', loose=3, agent=4),
+                  dict(project='orchard', name='feat/rain-on-the-roof', ahead=5, behind=12, since=t - 90000, last=t - 40000, issues=[], loose=0, agent=1),
+                  dict(project='orchard', name='try/snow', ahead=0, behind=3, issues=[], loose=12, agent=2),
+                  dict(project='orchard', name='feat/well-31', ahead=2, behind=260, since=t - 150000, last=t - 140000, issues=[31], title='The old well can be used', loose=0),
+                  *(dict(project='orchard', name=f'feat/{name}', ahead=n, behind=300 + 90 * n, since=t - 86400 * (5 + n), last=t - 86400 * (3 + n), issues=[], loose=0) for n, name in enumerate(['geese', 'cider-press', 'fences-2', 'a-very-long-name-of-something-that-nobody-remembers'], 1))])
 
 
 def guest(state, key):
@@ -85,11 +90,11 @@ def guest(state, key):
     return dict(now=state['now'], until=state['now'] + 80000, projects=[{k: v for k, v in p.items() if k != 'repo'} for p in state['projects'] if p['key'] == key],
                 agents=[{**a, 'id': names[a['id']], 'parent': names.get(a.get('parent')), **({'opener': 'another'} if a.get('opener') else {})} for a in ours],
                 machines=[{**{k: v for k, v in m.items() if k != 'env'}, 'clashes': [{**c, 'who': [names[w] for w in c['who']]} for c in m.get('clashes', []) if all(w in names for w in c['who'])]} for m in state['machines']],
-                releases=[r for r in state['releases'] if r['project'] == key])
+                releases=[r for r in state['releases'] if r['project'] == key], branches=[b for b in state['branches'] if b['project'] == key])
 
 
 def pictures(state):
-    names = {a['kind']['icon'] for a in state['agents'] if a.get('kind')}
+    names = {'git-branch', *(a['kind']['icon'] for a in state['agents'] if a.get('kind'))}
     lines = (line.split('|', 2) for line in (WEB.parent/'server/src/icons.txt').read_text().splitlines()[1:])
     return {name: f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">{inside}</svg>' for name, _, inside in lines if name in names}
 

@@ -17,7 +17,13 @@ select jsonb_build_object(
       'issues', to_jsonb(issues), 'began', extract(epoch from began)::bigint, 'started', extract(epoch from started)::bigint,
       'changed', extract(epoch from changed)::bigint, 'said', extract(epoch from said)::bigint,
       'closed', extract(epoch from closed)::bigint, 'how', how,
-      'steps', steps, 'memory', round(memory::numeric, 2), 'opener', opener, 'did', did)) order by n) from shown s), '[]'),
+      'steps', steps, 'memory', round(memory::numeric, 2), 'opener', opener, 'did', did, 'icon', icon)) order by n) from shown s), '[]'),
+  -- The same branch on two computers is one: the one somebody works on, or the longer one.
+  'branches', coalesce((select jsonb_agg(b order by b -> 'last' desc) from (
+      select distinct on (p.key, b ->> 'name') jsonb_strip_nulls(b - 'who' || jsonb_build_object('project', p.key, 'agent', a.n,
+          'title', (select left(value::jsonb ->> (b -> 'issues' ->> 0), 200) from meta where key = 'titles:' || p.key))) as b
+      from machines m cross join lateral jsonb_each(m.branches) p cross join lateral jsonb_array_elements(p.value) b left join agents a on a.id = b ->> 'who'
+      order by p.key, b ->> 'name', a.n is null, (b ->> 'ahead')::int desc) x), '[]'),
   'shares', coalesce((select jsonb_agg(jsonb_build_object('project', project, 'until', extract(epoch from expires)::bigint) order by expires) from passes where kind = 'share' and expires > now()), '[]'),
   'releases', coalesce((select jsonb_agg(jsonb_strip_nulls(jsonb_build_object('project', project, 'version', version, 'phase', phase,
       'since', extract(epoch from since)::bigint, 'note', note, 'sha', left(sha, 10), 'live_at', extract(epoch from live_at)::bigint, 'checks', checks, 'tested', tested, 'passed', passed,

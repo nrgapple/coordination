@@ -54,6 +54,10 @@ setTimeout(() => (async () => {
   await go('[data-key="A4"]'); await go("#needs button"); out.needsJumps = !!q("#A4 .more")
   location.hash = "orchard/releases"; await wait(40); await go('[data-key="v52"]'); await wait(50); out.history = !!q(".inside .log")
   out.spent = all(".spent").map(e => [e.querySelector("p").textContent, [...e.querySelectorAll("li")].map(l => l.textContent).join(", "), Math.round([...e.querySelectorAll("rect")].reduce((n, r) => n + r.getBoundingClientRect().width, 0) - e.querySelector("svg").getBoundingClientRect().width)].join(" | "))
+  // Work in no release: the longest first, the old ones behind one line.
+  const rows = () => all(".branches > li").map(e => [e.querySelector(".what").textContent, e.querySelector(".who")?.textContent, e.querySelector(".facts").textContent, Math.round(parseFloat(e.querySelector("rect").getAttribute("width")))].join(" | "))
+  out.apart = [q(".apart .tally").textContent, ...rows(), q(".older button").textContent, all(".older li").length]
+  await go('[data-key="branches"]'); out.older = all(".older li").map(e => e.textContent); await go('[data-key="branches"]')
   out.found = all(".release .tally").map(e => `${e.textContent}: ${e.nextSibling.children.length}`)
   const parts = () => all(".current > .release").map(r => !!r.querySelector(".items"))
   out.releases = [parts()]; await go('[data-key="fold orchard v55"]'); await go('[data-key="fold orchard v56"]'); await go('[data-key="fold orchard v54"]'); out.releases.push(parts(), CHOSEN.folds)

@@ -339,9 +339,23 @@ try:
         two(clashes=[dict(who=['one', 'two'], files=['src/fence.rs', 'src/gate.rs'], sure=sure)])
     is_([m['clashes'] for m in state()['machines'] if m['id'] == 'mini'], [[dict(who=['one', 'two'], files=['src/fence.rs', 'src/gate.rs'], sure=['src/fence.rs'])]])
     is_([[e['text'] for e in log(thing=f'A{a}') if 'the same as' in e['text']] for a in (one, other)], [[f'Changes the same as A{b}, and git cannot combine it: src/fence.rs'] for b in (other, one)])
-    is_(tool('now', agent='two', text='Hinges')[0], f'ok, you are A{other}. A{one} changes the same, git cannot combine it: src/fence.rs')
+    is_(tool('now', agent='two', text='Hinges')[0].split('. You have no icon')[0], f'ok, you are A{other}. A{one} changes the same, git cannot combine it: src/fence.rs')
     two()
     is_(tool('now', agent='two', text='Hinges')[0], f'ok, you are A{other}')
+
+    # Work on branches that is in no release: the same one on two computers once, where somebody works on it, or the longer one.
+    def branch(name, ahead, **more):
+        return dict(name=name, ahead=ahead, behind=3, since=1000, last=2000, issues=[], loose=0, who=None) | more
+
+    watch(branches=dict(orchard=[branch('feat/lamps-70', 4, issues=[70], who='one'), branch('well', 2)], gazette=[branch('secret-page', 9, who='editor')]))
+    watch('air', branches=dict(orchard=[branch('feat/lamps-70', 6, issues=[70]), branch('well', 3, last=3000), 'nonsense', dict(ahead=1)], nowhere=[]))
+    found = {(b['project'], b['name']): b for b in state()['branches']}
+    is_(set(found), {('orchard', 'feat/lamps-70'), ('orchard', 'well'), ('gazette', 'secret-page')})
+    is_(found['orchard', 'feat/lamps-70'], dict(project='orchard', name='feat/lamps-70', ahead=4, behind=3, since=1000, last=2000, issues=[70], loose=0, title='Seventy', agent=one))
+    is_([found['orchard', 'well'].get(k) for k in ('ahead', 'agent', 'title')], [3, None, None])
+    watch(branches=dict(gazette=[]))     # what could not be looked at keeps what it had
+    is_({b['name'] for b in state()['branches']}, {'feat/lamps-70', 'well'})
+    watch(branches=dict(gazette=[branch('secret-page', 9, who='editor')]))
 
     # An icon shows what kind of agent somebody is for now: by its title, what it says and its files, or the nearest one of the library.
     def kinds():
@@ -354,6 +368,27 @@ try:
     assert not any('did' in a for a in state()['agents'])
     picture = http('/i/acorn')
     is_([picture[0], picture[1]['Content-Type'], '<svg' in picture[2], http('/i/nothing')[0]], [200, 'image/svg+xml', True, 404])
+
+    subprocess.run(['psql', '-q', database, '-c', 'update agents set icon = null'], check=True)
+    # Better than the guess is what somebody picks. It is asked without a word of the guess, and gets the icons when it looks.
+    told = tool('now', agent='two', text='Winter store')[0]
+    assert 'no icon' in told and 'acorn' not in told.lower(), told
+    is_(tool('now', agent='two', text='Winter store')[0], f'ok, you are A{other}')     # not every time
+    shelf = tool('board', agent='two', id='icons')[0]
+    assert 'video-camera' in shelf and 'Others have' not in shelf and len(shelf) < 3200, len(shelf)
+    told = tool('now', agent='two', text='Winter store', icon='restaurant Cook')[0]
+    assert 'There is no icon restaurant. Near it: ' in told, told
+    is_(tool('now', agent='two', text='Winter store', icon='cooking-pot Cook')[0], f'ok, you are A{other}')
+    is_(kinds()['two'], dict(icon='cooking-pot', name='Cook', tone='talk', does='', own=True))
+    assert f'Others have cooking-pot (A{other})' in tool('board', agent='one', id='icons')[0]
+    # When its work has changed for good, it is asked once whether that still fits.
+    age = lambda: subprocess.run(['psql', '-q', database, '-c', """update agents set icon = icon || '{"asked": 1}' where id = 'two'"""], check=True)
+    tool('now', agent='two', text='Database: a table for the schema')     # the first kind of work it is known by
+    age()
+    for _ in range(2):
+        is_(tool('now', agent='two', text='Camera angle and framing of the shot')[0].count('cooking-pot (Cook)'), _)
+    is_(tool('now', agent='two', text='Camera angle and framing of the shot')[0], f'ok, you are A{other}')
+    is_(kinds()['two']['icon'], 'cooking-pot')
 
     # A link shows one project to somebody else, for a day, and nothing can be done with it.
     def shared(path, **more):
@@ -388,10 +423,11 @@ try:
     is_({a.get('parent') for a in seen['agents']} - {a['id'] for a in seen['agents']}, {None})
     is_([(m['jobs'], m['clashes']) for m in seen['machines'] if m['id'] == 'mini'], [(['cameras for v11'], [dict(who=[f'A{one}', f'A{other}'], files=['src/fence.rs'], sure=[])])])
     assert abs(seen['until'] - time.time() - 86400) < 60, seen['until']
-    is_(set(seen), {'now', 'until', 'projects', 'agents', 'machines', 'releases'})
+    is_([(b['name'], b.get('agent')) for b in seen['branches']], [('well', None), ('feat/lamps-70', one)])
+    is_(set(seen), {'now', 'until', 'projects', 'agents', 'machines', 'releases', 'branches'})
     # Not a word of the other projects, of T3's own names or of what only the owner sees, in all that comes out.
     whole = json.dumps([seen, shared('/api/log')[2], *(shared(f'/api/log?thing=A{a["n"]}&project=gazette')[2] for a in full['agents']), shared('/api/log?thing=owner')[2], shared('/api/log?thing=mini')[2], shared('/api/log?thing=v30')[2]])
-    for word in ('gazette', 'Gazette', 'headlines', 'Weekend', 'secret.txt', 'editor', 'stranger', 'Which project', 'example/', '"boss"', '"kid"', '"e1"', 'env', 'Signed', 'link that shows', 'New key', '"did"', 'broadcast-camera'):
+    for word in ('gazette', 'Gazette', 'headlines', 'Weekend', 'secret.txt', 'editor', 'stranger', 'Which project', 'example/', '"boss"', '"kid"', '"e1"', 'env', 'Signed', 'link that shows', 'New key', '"did"', 'broadcast-camera', 'secret-page'):
         assert word not in whole, word
     assert 'Tracing light' in whole and 'Combining v11' in whole
     is_(shared(f'/api/log?thing=A{next(a["n"] for a in full["agents"] if a["id"] == "editor")}')[2], [])

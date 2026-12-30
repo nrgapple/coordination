@@ -29,6 +29,7 @@ fn tools(machines: &[String]) -> Value {
                 "waits_for": {"type": "string", "description": "Agent you cannot go on without, such as A12"},
                 "on": {"enum": machines, "description": "Computer doing the work, if not yours"},
                 "coordinator": {"type": "string", "description": "Only if you are in charge of something others work on: what, e.g. releases. Say it once. Empty = no longer"},
+                "icon": {"type": "string", "description": "Only if asked for: name of the icon, then what you are in 1 to 3 words"},
                 "me": {"type": "string", "description": "Your T3 thread id, only if asked for"}
             }},
             "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
@@ -170,6 +171,9 @@ async fn call(store: &Store, who: &Caller<'_>, name: &str, a: &Value) -> Result<
         ("board", project) => {
             let (project, id) = (project.as_deref().filter(|p| *p != "all"), a["id"].as_str().map(str::trim).filter(|i| !i.is_empty()));
             let state = store.state().await?;
+            if id == Some("icons") {
+                return Ok(Ok(crate::kinds::shelf(&state, project, me)));
+            }
             // The log knows also who has long left the board.
             let thing = id.filter(|i| *i != "log").map(str::to_uppercase).map(|i| i.replace('V', "v"));
             let mut told = vec![];

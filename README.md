@@ -18,15 +18,15 @@ On a wide screen the tree also opens from left to right over the whole page:
 
 ## Where things come from
 
-Most of it nobody has to report. `coord.py` reads T3's own database on each computer every 15 seconds: projects, threads, who started whom, model, working or not, how busy in the last three hours, how full its memory is, archived or deleted. It also looks into the checkouts of those at work: when two of them change the same file and git cannot combine it, the page warns and both agents are told. The names of the files an agent had to do with lately, its title and what it says decide its icon. For a project that is published with a release script it can also read what git, the checks and the publisher leave behind. It only reads.
+Most of it nobody has to report. `coord.py` reads T3's own database on each computer every 15 seconds: projects, threads, who started whom, model, working or not, how busy in the last three hours, how full its memory is, archived or deleted. It also looks into the checkouts of those at work: when two of them change the same file and git cannot combine it, the page warns and both agents are told. It also counts the work on branches that is in no release yet. For a project that is published with a release script it can also read what git, the checks and the publisher leave behind. It only reads.
 
 **Nothing is installed to run in the background.** T3 starts `coord.py mcp` for each agent. The first one on a computer also starts the report, a process of its own that is tied to it. It goes on as long as an agent is open or at work, says how the last turn ended, and ends. When T3 itself is gone it ends within 15 minutes. With no agent at work nothing runs. The only trace is the entry `coordination` in T3's MCP settings.
 
 What cannot be seen from outside, agents say themselves through three tools:
 
-- `now`: one line on what it is doing, the same in two to four words for the small cards, whether it is stuck, whom it waits for (`waits_for`), and what it is in charge of (`coordinator: "releases"`). Several agents can each be in charge of something. Whoever takes a thing over takes it from the one before.
+- `now`: one line on what it is doing, an icon for the kind of work it does (asked for once, and again when the work has changed), the same in two to four words for the small cards, whether it is stuck, whom it waits for (`waits_for`), and what it is in charge of (`coordinator: "releases"`). Several agents can each be in charge of something. Whoever takes a thing over takes it from the one before.
 - `release`: plans what goes into a release, adds a note, moves it on.
-- `board`: the page as text, or everything about one agent (`A12`) or release (`v54`), or all that happened (`log`).
+- `board`: the page as text, or everything about one agent (`A12`) or release (`v54`), or all that happened (`log`), or the icons to pick from (`icons`).
 
 An agent is known by its number on the page (`A12`) and by its T3 thread ID. A project goes by the name of its GitHub repository, else of its T3 project, so the same project on two computers is one.
 

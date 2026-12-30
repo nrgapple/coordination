@@ -1,5 +1,7 @@
-//! What kind of agent somebody is for now, as an icon with a colour: by its title, what it says, what it is in charge of and the
-//! files it works on. kinds.txt says how to recognise it. Nobody has to report it.
+//! What kind of agent somebody is for now, as an icon with a colour. It picks one itself, from shelf.txt or any other of the
+//! library. Until then the board guesses: by its title, what it says, what it is in charge of and the files it works on
+//! (kinds.txt). The guess is never told to the agent, which would only nod. It also shows when the work has moved on, and only
+//! then the agent is asked again.
 use serde_json::{Value, json};
 use std::sync::OnceLock;
 
@@ -16,7 +18,13 @@ struct Icon {
     tags: Vec<&'static str>,
     picture: &'static str,
 }
+struct Shelf {
+    tone: &'static str,
+    about: &'static str,
+    icons: Vec<&'static str>,
+}
 struct Book {
+    shelf: Vec<Shelf>,
     roles: Vec<Kind>,
     subjects: Vec<Kind>,
     icons: Vec<Icon>, // by name
@@ -41,7 +49,11 @@ fn book() -> &'static Book {
             let name = c.next()?;
             Some(Icon { name, parts: name.split('-').collect(), tags: list(c.next()?).collect(), picture: c.next()? })
         }).collect();
-        Book { roles: read(roles), subjects: read(subjects), icons }
+        let shelf = include_str!("shelf.txt").lines().map(|l| {
+            let c: Vec<_> = l.split('|').map(str::trim).collect();
+            Shelf { tone: c[0], about: c[1], icons: c[2].split(' ').collect() }
+        }).collect();
+        Book { shelf, roles: read(roles), subjects: read(subjects), icons }
     })
 }
 
@@ -71,8 +83,25 @@ fn split(name: &str) -> Vec<String> {
 const IDLE: [&str; 30] = ["the", "and", "for", "with", "from", "new", "big", "all", "one", "two", "three", "into", "that", "this", "more", "real", "out", "its", "how", "what",
     "off", "way", "day", "time", "first", "last", "make", "add", "show", "are"];
 
-/// Icon, name and family. The project's own name says nothing about the agent.
-fn find(title: &str, project: &str, says: &str, leads: &str, files: &[(Vec<String>, f32)]) -> (&'static str, String, &'static str) {
+/// The icons whose own words are nearest, the best first.
+fn nearest(words: &[&str], least: f32) -> Vec<&'static str> {
+    let mut found: Vec<_> = book().icons.iter().map(|i| {
+        let points: f32 = words.iter().map(|w| {
+            let one = w.strip_suffix('s').unwrap_or(w);
+            if i.parts.contains(w) || i.parts.contains(&one) { 4. / i.parts.len() as f32 } else if i.tags.contains(w) || i.tags.contains(&one) { 1. } else { 0. }
+        }).sum();
+        (points, i.name)
+    }).filter(|f| f.0 > least).collect();
+    found.sort_by(|a, b| b.0.total_cmp(&a.0));
+    found.into_iter().map(|f| f.1).collect()
+}
+fn spoken(icon: &str) -> String {
+    let n = icon.replace('-', " ");
+    n[..1].to_uppercase() + &n[1..]
+}
+
+/// Icon, name and family, and whether it is one of kinds.txt. The project's own name says nothing about the agent.
+fn find(title: &str, project: &str, says: &str, leads: &str, files: &[(Vec<String>, f32)]) -> (&'static str, String, &'static str, bool) {
     let book = book();
     let strip = |text: &str| {
         let (text, name) = (plain(text), plain(project));
@@ -83,7 +112,7 @@ fn find(title: &str, project: &str, says: &str, leads: &str, files: &[(Vec<Strin
     if leads.is_empty() {
         for k in &book.roles {
             if k.words.iter().any(|(far, w)| if *far { times(&first, w) > 0 } else { title.starts_with(w.as_str()) && times(&first, w) > 0 }) {
-                return (k.icon, k.name.into(), k.tone);
+                return (k.icon, k.name.into(), k.tone, true);
             }
         }
     }
@@ -99,39 +128,108 @@ fn find(title: &str, project: &str, says: &str, leads: &str, files: &[(Vec<Strin
         }
     }
     if let Some(k) = best {
-        return (k.icon, k.name.into(), k.tone);
+        return (k.icon, k.name.into(), k.tone, true);
     }
-    let (mut best, mut most) = ("chat-circle-dots", 0.9);
     let words: Vec<_> = title.split(' ').filter(|w| w.len() > 2 && !IDLE.contains(w)).collect();
-    for i in &book.icons {
-        let points: f32 = words.iter().map(|w| {
-            let one = w.strip_suffix('s').unwrap_or(w);
-            if i.parts.contains(w) || i.parts.contains(&one) { 4. / i.parts.len() as f32 } else if i.tags.contains(w) || i.tags.contains(&one) { 1. } else { 0. }
-        }).sum();
-        if points > most {
-            (best, most) = (i.name, points);
+    match nearest(&words, 0.9).first() {
+        Some(icon) => (icon, spoken(icon), "talk", false),
+        None => ("chat-circle-dots", String::new(), "talk", false),
+    }
+}
+
+/// What the board knows of an agent, as the page's data has it.
+fn guess(a: &Value, project: &str, did: &Value) -> (&'static str, String, &'static str, bool) {
+    let files = part(&did["files"]);
+    let all = files.iter().map(|f| f.1).sum::<f32>().max(1.);
+    let files: Vec<_> = files.iter().map(|(name, n)| (split(name), n / all)).collect();
+    find(&word(&a["title"]), project, &format!("{} {}", word(&a["short"]), word(&a["now"])), &word(&a["leads"]), &files)
+}
+fn part(v: &Value) -> Vec<(String, f32)> {
+    v.as_object().into_iter().flatten().map(|(k, n)| (k.clone(), n.as_f64().unwrap_or(0.) as f32)).collect()
+}
+
+/// "film-strip Motion from film", as an agent says it of itself: the icon, and what it is. Without such an icon: those near it.
+fn pick(said: &str) -> Result<(&'static str, String), Vec<&'static str>> {
+    let icons = &book().icons;
+    let words: Vec<_> = said.split(|c: char| c.is_whitespace() || ",:;|".contains(c)).filter(|w| !w.is_empty()).collect();
+    for n in (1..=words.len().min(4)).rev() {
+        if let Ok(at) = icons.binary_search_by(|i| i.name.cmp(words[..n].join("-").to_lowercase().as_str())) {
+            let name: String = words[n..].join(" ").trim_start_matches(['-', ' ']).chars().take(40).collect();
+            let first = name.chars().next().map(|c| c.to_uppercase().collect::<String>() + &name[c.len_utf8()..]);
+            return Ok((icons[at].name, first.unwrap_or_else(|| spoken(icons[at].name))));
         }
     }
-    let name = if best == "chat-circle-dots" { String::new() } else { let n = best.replace('-', " "); n[..1].to_uppercase() + &n[1..] };
-    (best, name, "talk")
+    let plain = plain(said);
+    Err(nearest(&plain.split(' ').collect::<Vec<_>>(), 0.).into_iter().take(6).collect())
+}
+
+/// Somebody has said something. `kept` is what the board remembers of its icon, `said` the one it picks now. Gives back what to
+/// remember, and what to tell it. It is asked twice at most for a first icon, and again only when what it does has changed and
+/// stayed so for two reports.
+pub fn heard(kept: &Value, said: Option<&str>, a: &Value, project: &str, did: &Value, now: i64, busy: bool) -> (Value, Option<String>) {
+    let (_, kind, _, sure) = guess(a, project, did);
+    let mut kept = if kept.is_object() { kept.clone() } else { json!({}) };
+    if let Some(said) = said {
+        return match pick(said) {
+            Ok((icon, name)) => (json!({"icon": icon, "name": name, "for": if sure { json!(kind) } else { Value::Null }, "asked": now}), None),
+            Err(near) => (kept, Some(format!("There is no icon {}. {}", said.split_whitespace().next().unwrap_or(""), if near.is_empty() { "`board` with id icons lists them".into() } else { format!("Near it: {}", near.join(", ")) }))),
+        };
+    }
+    let waited = now - kept["asked"].as_i64().unwrap_or(0) > 1200;
+    let Some(icon) = kept["icon"].as_str().map(str::to_string) else {
+        let times = kept["times"].as_i64().unwrap_or(0);
+        if !busy || times > 1 || !waited {
+            return (kept, None);
+        }
+        return (json!({"times": times + 1, "asked": now}), Some("You have no icon on the page yet. `board` with id icons lists them. Then say this again with icon: the name of the one that fits what you do, and what you are in 1 to 3 words".into()));
+    };
+    if !sure || kept["for"] == json!(kind) {
+        kept["next"] = Value::Null;
+    } else if kept["for"].is_null() {
+        kept["for"] = json!(kind);
+    } else if kept["next"] != json!(kind) {
+        kept["next"] = json!(kind);
+    } else if busy && waited {
+        let name = word(&kept["name"]);
+        (kept["for"], kept["next"], kept["asked"]) = (json!(kind), Value::Null, json!(now));
+        return (kept, Some(format!("Your work seems to have moved on since you picked the icon {icon} ({name}). If another one says better what you do now, pick it: `board` with id icons")));
+    }
+    (kept, None)
+}
+
+/// The icons to pick from, and which of them others at work have picked.
+pub fn shelf(state: &Value, project: Option<&str>, me: Option<&str>) -> String {
+    let mut out = String::from("Pick the one that fits the kind of work you do, not the task of the moment. Then `now` with icon: its name and what you are in 1 to 3 words, such as \"film-strip Motion from film\". Any other icon of Phosphor's works too.");
+    for s in &book().shelf {
+        out += &format!("\n{}: {}", s.about, s.icons.join(" "));
+    }
+    let taken: Vec<_> = state["agents"].as_array().into_iter().flatten().filter(|a| a["kind"]["own"] == true && a["state"] == "working" && a["id"].as_str() != me && project.is_none_or(|p| a["project"] == p))
+        .map(|a| format!("{} (A{})", word(&a["kind"]["icon"]), a["n"])).collect();
+    if !taken.is_empty() {
+        out += &format!("\nOthers have {}", taken.join(", "));
+    }
+    out
 }
 
 /// Puts it into what the page gets of each agent, in place of the files, which are nobody's business.
 pub fn add(state: &mut Value) {
     let names: Vec<(String, String)> = state["projects"].as_array().into_iter().flatten().map(|p| (word(&p["key"]), word(&p["name"]))).collect();
     for a in state["agents"].as_array_mut().into_iter().flatten() {
-        let did = a.as_object_mut().and_then(|a| a.remove("did")).unwrap_or(Value::Null);
-        let part = |v: &Value| v.as_object().into_iter().flatten().map(|(k, n)| (k.clone(), n.as_f64().unwrap_or(0.) as f32)).collect::<Vec<_>>();
-        let files = part(&did["files"]);
-        let all = files.iter().map(|f| f.1).sum::<f32>().max(1.);
-        let files: Vec<_> = files.iter().map(|(name, n)| (split(name), n / all)).collect();
-        let project = names.iter().find(|p| a["project"] == p.0).map_or("", |p| &p.1);
-        let (icon, name, tone) = find(&word(&a["title"]), project, &format!("{} {}", word(&a["short"]), word(&a["now"])), &word(&a["leads"]), &files);
+        let mut take = |k: &str| a.as_object_mut().and_then(|a| a.remove(k)).unwrap_or(Value::Null);
+        let (did, own) = (take("did"), take("icon"));
         let mut acts = part(&did["acts"]);
         acts.sort_by(|a, b| b.1.total_cmp(&a.1));
         let all = acts.iter().map(|a| a.1).sum::<f32>();
         let does: Vec<_> = acts.iter().take(2).filter(|a| a.1 >= all * 0.25).filter_map(|a| ACTS.iter().find(|k| k.0 == a.0)).map(|k| k.1).collect();
-        a["kind"] = json!({"icon": icon, "name": name, "tone": tone, "does": does.join(" and ")});
+        let does = does.join(" and ");
+        a["kind"] = if let Some(icon) = own["icon"].as_str() {
+            let tone = book().shelf.iter().find(|s| s.icons.contains(&icon)).map_or("talk", |s| s.tone);
+            json!({"icon": icon, "name": own["name"], "tone": tone, "does": does, "own": true})
+        } else {
+            let project = names.iter().find(|p| a["project"] == p.0).map_or("", |p| &p.1);
+            let (icon, name, tone, _) = guess(a, project, &did);
+            json!({"icon": icon, "name": name, "tone": tone, "does": does})
+        };
     }
 }
 const ACTS: [(&str, &str); 6] = [("build", "building"), ("check", "checking"), ("read", "reading"), ("look", "looking at pictures"), ("web", "searching the web"), ("send", "directing others")];
@@ -147,4 +245,52 @@ pub fn inside(name: &str) -> Option<&'static str> {
 }
 pub fn picture(name: &str) -> Option<String> {
     inside(name).map(|p| format!("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 256 256\" fill=\"currentColor\">{p}</svg>"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_icon_named_here_exists() {
+        let book = book();
+        for icon in book.roles.iter().chain(&book.subjects).map(|k| k.icon).chain(book.shelf.iter().flat_map(|s| s.icons.iter().copied())) {
+            assert!(inside(icon).is_some(), "{icon}");
+        }
+        for k in book.roles.iter().chain(&book.subjects) {
+            assert!(book.shelf.iter().any(|s| s.icons.contains(&k.icon)), "{} is not on the shelf", k.icon);
+        }
+    }
+
+    #[test]
+    fn picks_what_it_is_told() {
+        assert_eq!(pick("film-strip Motion from film"), Ok(("film-strip", "Motion from film".into())));
+        assert_eq!(pick("Film strip: cutter"), Ok(("film-strip", "Cutter".into())));
+        assert_eq!(pick("video-camera"), Ok(("video-camera", "Video camera".into())));
+        assert!(pick("restaurant").is_err_and(|near| !near.is_empty()));
+        assert!(pick("qwertz").is_err_and(|near| near.is_empty()));
+    }
+
+    #[test]
+    fn asks_only_when_it_has_to() {
+        let film = json!({"title": "Motion capture of the ladder", "now": "", "short": ""});
+        let ship = json!({"title": "Motion capture of the ladder", "now": "Release v12 is live, the release checks passed", "short": "Release v12", "leads": "releases"});
+        let hear = |kept: &Value, said: Option<&str>, a: &Value, now: i64| heard(kept, said, a, "", &Value::Null, now, true);
+        let (kept, told) = hear(&Value::Null, None, &film, 10_000);
+        assert!(told.unwrap().starts_with("You have no icon"));
+        let (kept, told) = hear(&kept, None, &film, 10_100);
+        assert!(told.is_none());
+        let (kept, told) = hear(&kept, None, &film, 12_000);
+        assert!(told.is_some());
+        assert!(hear(&kept, None, &film, 99_000).1.is_none(), "asked a third time");
+        let (kept, told) = hear(&kept, Some("film-strip Cutter"), &film, 12_100);
+        assert!(told.is_none() && kept["icon"] == "film-strip" && kept["name"] == "Cutter");
+        // Once is no change. The second time in a row it is, and then it is left alone.
+        let (once, told) = hear(&kept, None, &ship, 20_000);
+        assert!(told.is_none());
+        assert!(hear(&hear(&once, None, &film, 20_100).0, None, &ship, 20_200).1.is_none());
+        let (twice, told) = hear(&once, None, &ship, 20_100);
+        assert!(told.unwrap().contains("film-strip (Cutter)") && twice["icon"] == "film-strip");
+        assert!(hear(&twice, None, &ship, 30_000).1.is_none());
+    }
 }

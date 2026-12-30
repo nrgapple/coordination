@@ -85,10 +85,14 @@ alter table agents add column if not exists hands int[] not null default '{}';
 alter table agents add column if not exists made int[] not null default '{}';
 -- What it did lately: {files: {name: tenths}, acts: {build, check, read, look, web, send}}, for kinds.rs.
 alter table agents add column if not exists did jsonb;
+-- The icon it picked for itself, what it calls itself, and when it was last asked, see kinds.rs.
+alter table agents add column if not exists icon jsonb;
 -- Nobody planned it for this release. An agent works on it, so it may come in this one or in a later one.
 alter table items add column if not exists found boolean not null default false;
 -- The project a computer's job queue works for. Whoever was given a link to another one does not see the jobs.
 alter table machines add column if not exists jobs_for text;
+-- Work that git there has on branches and that is neither in main nor in the next release: {project: [{name, ahead, behind, since, last, issues, loose, who}]}.
+alter table machines add column if not exists branches jsonb not null default '{}';
 
 -- Everything that ever changed on the board, by itself through the triggers below. Nothing is taken out of it:
 -- what is removed from the board stays here with what it was, when, and by whom.
@@ -138,11 +142,11 @@ begin
     before, after);
   return null;
 end $$;
-create or replace trigger noted after insert or update or delete on agents for each row execute function noted('agent', '{changed,said,native,short,steps,memory,opener,hands,made,did}');
+create or replace trigger noted after insert or update or delete on agents for each row execute function noted('agent', '{changed,said,native,short,steps,memory,opener,hands,made,did,icon}');
 create or replace trigger noted after insert or update or delete on releases for each row execute function noted('release', '{since,live_at}');
 create or replace trigger noted after insert or update or delete on items for each row execute function noted('item', '{id,added,found}');
 create or replace trigger noted after insert or update or delete on projects for each row execute function noted('project', '{machine}');
-create or replace trigger noted after insert or update or delete on machines for each row execute function noted('computer', '{key,seen,load,jobs,clashes}');
+create or replace trigger noted after insert or update or delete on machines for each row execute function noted('computer', '{key,seen,load,jobs,clashes,branches}');
 
 create or replace function kept() returns trigger language plpgsql as $$ begin raise exception 'The log is only added to'; end $$;
 create or replace trigger kept before update or delete or truncate on log for each statement execute function kept();

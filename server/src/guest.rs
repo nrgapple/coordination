@@ -42,7 +42,14 @@ pub fn state(all: &Value, project: &Value, until: i64) -> Value {
         out.insert("items".into(), list(&r["items"]).map(|i| only(i, &["issue", "title", "state", "agent", "found"])).collect::<Vec<_>>().into());
         out
     }).collect();
-    json!({"now": all["now"], "until": until, "projects": [project], "agents": agents, "machines": machines, "releases": releases})
+    let branches: Vec<_> = list(&all["branches"]).filter(|b| &b["project"] == key).map(|b| {
+        let mut out = only(b, &["project", "name", "ahead", "behind", "since", "last", "issues", "title", "loose", "agent"]);
+        if !ours().any(|a| a["n"] == b["agent"]) {
+            out.remove("agent");
+        }
+        out
+    }).collect();
+    json!({"now": all["now"], "until": until, "projects": [project], "agents": agents, "machines": machines, "releases": releases, "branches": branches})
 }
 
 /// The log's entries come from the database for this project alone. Who did it is said only of agents.

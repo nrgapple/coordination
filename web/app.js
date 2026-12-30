@@ -303,7 +303,7 @@ function more(a) {
   const parent = byId.get(a.parent)
   return h("div", { class: "more" },
     a.detail && h("p", { class: "detail" }, a.detail),
-    a.kind?.name && h("p", { class: "facts" }, h("b", { "data-tone": a.kind.tone }, a.kind.name), ` for now${a.kind.does ? `, lately ${a.kind.does}` : ""}.`),
+    a.kind?.name && h("p", { class: "facts" }, h("b", { "data-tone": a.kind.tone }, a.kind.name), `${a.kind.own ? "" : " for now"}${a.kind.does ? `, lately ${a.kind.does}` : ""}.`),
     a.steps && strip(a, true),
     a.memory != null && h("p", { class: "facts" }, `Its memory is ${Math.round(a.memory * 100)}% full. `, a.memory >= NEARLY && "When it is full, it goes on with a summary."),
     timeline(a.project || "", `A${a.n}`),
@@ -314,6 +314,7 @@ function more(a) {
     clashes(a).map(c => h("p", { class: "facts" }, who(c.with.n), c.sure.length ? [" changes the same, and git cannot combine it: ", h("b", null, files(c.sure, 9)), ". "] : " ",
       ...(rest => rest.length ? [`${c.sure.length ? "Both also change" : "also changes"} ${files(rest, 9)}, which git can combine.`] : [])(c.files.filter(f => !c.sure.includes(f))))),
     a.issues.length > 0 && h("p", { class: "facts" }, "Issues ", issues(a)),
+    (state.branches || []).filter(b => b.agent === a.n && b.ahead).map(b => h("p", { class: "facts" }, h("b", null, count(b.ahead, "commit")), ` in no release yet: ${b.title || plainly(b)}.`)),
     !guest && h("div", { class: "ids" },
       h("button", { "data-key": `link ${a.n}`, onclick: () => copy(link(a), `A${a.n} with its link`) }, icon("copy"), "Link for a chat"),
       h("button", { "data-key": `id ${a.n}`, onclick: () => copy(a.id, "the thread ID") }, icon("copy"), "Thread ID")))
@@ -641,13 +642,42 @@ function past(r) {
       h("p", { class: "facts" }, r.sha && `commit ${r.sha}`), timeline(r.project, key)))
 }
 
+// Work that is in no release: branches with commits that neither main nor the next release has. First those that somebody works
+// on or that moved in the last two days, the longest on top. The rest is one line until it is opened.
+const plainly = b => {
+  const name = b.name.split("/").at(-1).replace(/[-_]+\d+$/, "").replace(/[-_]+/g, " ")
+  return name[0].toUpperCase() + name.slice(1)
+}
+const topic = b => named({ project: b.project }, { issue: b.issues[0], title: b.title || plainly(b) })
+function branches(next) {
+  const all = (state.branches || []).filter(b => b.project === pick), by = b => state.agents.find(a => a.n === b.agent)
+  const [live, old] = [true, false].map(on => all.filter(b => on === (b.last > now() - 2 * 86400 || Boolean(by(b) && awake(by(b))))))
+  if (!all.length) return
+  const open = opened.has("branches"), sum = live.reduce((n, b) => n + b.ahead, 0), most = Math.max(1, ...live.map(b => b.ahead))
+  return h("section", { class: "release apart", "data-key": "apart" },
+    h("h2", null, "Not in a release yet"),
+    live.length > 0 && [h("p", { class: "tally" }, `${count(sum, "commit")} on ${count(live.length, "branch", "branches")}, neither live nor in ${next ? `v${next.version}` : "a release"}`),
+      h("ul", { class: "branches" }, live.sort((a, b) => b.ahead - a.ahead).map(b => {
+        const a = by(b)
+        return h("li", { "data-key": `branch ${b.name}`, title: b.name },
+          a?.kind ? sort(a) : h("span", { class: "sort", "data-tone": "none" }, picture("git-branch")),
+          h("p", { class: "what" }, topic(b)), a && who(a.n),
+          h("p", { class: "facts" }, b.ahead ? [h("b", null, count(b.ahead, "commit")), " ", since(b.since, "in "), b.last < now() - 3600 && [", ", since(b.last, "the last ", " ago")]] : h("b", null, "No commit yet"),
+            b.loose > 0 && `, ${count(b.loose, "file")} not committed`, b.behind > 200 && `, ${b.behind} behind main`),
+          svg("svg", { "aria-hidden": "true", class: "much" }, svg("rect", { width: `${Math.max(2, b.ahead / most * 100)}%`, height: "100%" })))
+      }))],
+    old.length > 0 && h("div", { class: "older" },
+      h("button", { class: "unfold", "aria-expanded": String(open), "data-key": "branches", onclick: () => fold("branches", drawReleases) }, icon("more"), `${count(old.length, "older branch", "older branches")} nobody works on`),
+      open && h("ul", { class: "items" }, old.map(b => h("li", { "data-key": `branch ${b.name}`, title: b.name }, h("span", { class: "what" }, topic(b)), h("small", null, count(b.ahead, "commit"), ", ", since(b.last, "", " ago")))))))
+}
+
 function drawReleases() {
   list = state.releases.filter(r => r.project === pick)
   const next = list.filter(r => r.phase !== "live").sort((a, b) => a.version - b.version)
   const [live, ...old] = list.filter(r => r.phase === "live")
   const some = opened.has("history") ? old : old.slice(0, 12)
   put($("releases"),
-    h("div", { class: "current" }, next.map(coming),
+    h("div", { class: "current" }, next.map(coming), branches(next[0]),
       live && release(live, true, () => [live.note && h("p", { class: "note" }, live.note), live.items.length > 0 && things(live), spentOn(live)])),
     old.length > 0 && h("div", { class: "history" }, h("h2", null, "Earlier releases"), usually([live, ...old]),
       [...Map.groupBy(some, r => day(r.live_at || r.since))].map(([name, list]) => [h("h3", null, name), h("ol", null, list.map(past))]),
