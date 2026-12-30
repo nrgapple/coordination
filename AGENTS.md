@@ -6,6 +6,7 @@
 - The colours are Dracula. Greys and the soft red are lighter than the originals, for small text.
 - Keep the page calm: one row of filters, one menu, no further tabs. Projects are switched in the panel on the left.
 - Whatever is still loading shows its outline (`outline`, `bone` in `web/app.js`), never a word or a wheel. `tests/look … --slow all` and `--slow log` show it.
+- The tree from left to right has two sizes: with details, and without them only title and status on small cards. New facts go into the details.
 - The page scrolls as one. No frame with panes that scroll by themselves: Safari on a phone moves the frame instead and nothing scrolls any more. Only the tree from left to right scrolls sideways. `--taps` checks both.
 - The page is read only. Whatever is in a blue pill is copied by a tap. Keep that the only meaning of a pill.
 - What agents see has to stay small: the three tools together are under 3700 characters (`tests/api.py` checks), answers are one line. If it can be found out from outside, no agent should have to report it.

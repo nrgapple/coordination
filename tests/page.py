@@ -5,7 +5,7 @@
 
 Without a state it is a made-up busy evening: a stuck agent, checks running, a computer that went quiet.
 HASH is what is looked at: orchard, orchard/releases, all. KEY is what is unfolded: A3, v53, history.
---keep sets what the reader chose before: finished=0, 3 or 24, subagents=0, across=1, side=open or shut.
+--keep sets what the reader chose before: finished=0, 3 or 24, subagents=0, across=1, details=0, side=open or shut.
 --slow shows the page while the server has not answered yet, for everything or for what happened.
 """
 import json

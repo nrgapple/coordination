@@ -45,10 +45,11 @@ setTimeout(async () => {
     const box = x => q(x + " > .card").getBoundingClientRect()
     out.across = [document.body.hasAttribute("data-across"), box("#A3").left > box("#A5").right, box("#A12").left > box("#A3").right, !q("#releases").offsetParent, all(".hop").length, CHOSEN.across, inner().length].join(" ")
     const was = !!q("#A3 .more"); await go('[data-key="A3"]'); out.acrossUnfolds = !!q("#A3 .more") !== was; await go('[data-key="A3"]')
+    const wide = box("#A5").width; await go('[data-key="details"]'); out.small = [box("#A5").width < wide * .8, !q("#A5 .now"), q("#A5 .meta").textContent, CHOSEN.details].join(" "); await go('[data-key="details"]')
     location.hash = "all"; await wait(40); out.acrossAll = all(".across > .group").length
     location.hash = "orchard"; await wait(40); await go('[data-key="across"]'); out.back = !document.body.hasAttribute("data-across") && !!q("#agents").offsetParent
   }
   const small = all("button, nav a").filter(b => b.offsetParent && !b.classList.contains("who") && !b.classList.contains("pill") && b.getBoundingClientRect().height < 32).map(b => b.className + b.textContent.slice(0, 12))
-  out.small = small.slice(0, 5); out.sideways = document.documentElement.scrollWidth - innerWidth
+  out.low = small.slice(0, 5); out.sideways = document.documentElement.scrollWidth - innerWidth
   document.body.innerHTML = ""; document.body.textContent = "RESULT " + JSON.stringify(out, null, 1) + JSON.stringify(copied, null, 1) + " END"
 }, 300)

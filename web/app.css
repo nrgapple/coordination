@@ -344,7 +344,7 @@ progress::-moz-progress-bar { background: var(--tone) }
   [data-across] main { display: block }
   [data-across] :is(#releases, #machines, #everything) { display: none }
   [data-across] #filters { padding-top: .1rem }
-  [data-across] #filters p { display: flex; gap: .2rem 1rem; min-width: 0; overflow: hidden; white-space: nowrap }
+  [data-across] #filters p { display: flex; gap: .2rem .8rem; font-size: .8rem; min-width: 0; overflow: hidden; white-space: nowrap }
   [data-across] #tree { overflow: auto hidden; padding: .2rem .5rem 1.5rem 0; scrollbar-width: thin; scrollbar-color: var(--line) transparent }
 }
 .across { --all: 100cqi; --wide: clamp(13rem, calc((var(--all) - .6rem) / var(--deep, 2) - var(--out) - var(--arm)), 19rem); --out: .8rem; --arm: 1.8rem; display: grid; gap: 1rem; width: max-content }
@@ -380,6 +380,25 @@ progress::-moz-progress-bar { background: var(--tone) }
 .across .slim time { display: none }
 .across .rest .unfold { padding: .35rem .3rem }
 .across:has(> .group) { --all: calc(100cqi - 11.6rem) }
+/* Without details: small and nearly square. */
+.across[data-small] { --wide: 9.25rem; --out: .5rem; --arm: 1.5rem; gap: .7rem }
+[data-small] .card:not(.slim, :has(.more)) .head { min-height: 4.7rem; grid-template-rows: auto 1fr auto; align-content: stretch; padding: .45rem .55rem; gap: .15rem }
+[data-small] .card:not(.slim, :has(.more)) .title { grid-row: 2; font-size: .8rem; line-height: 1.25 }
+[data-small] .head[aria-expanded=false] .title span { -webkit-line-clamp: 3; line-clamp: 3 }
+[data-small] .card:not(.slim, :has(.more)) .role { font-size: .72rem }
+[data-small] .card:not(.slim, :has(.more)) .role span::first-letter { text-transform: uppercase }
+[data-small] .card:not(.slim, :has(.more)) .meta { grid-row: 3; flex-wrap: nowrap; padding: 0 2.6rem 0 0; min-height: 1.2rem; gap: .35rem; font-size: .72rem }
+[data-small] .meta .dot { margin: 0; width: .5rem; height: .5rem }
+[data-small] [data-look=working] > .head .meta b { color: var(--go) }
+[data-small] .card:not(:has(.more)) > .pill { padding: .2rem .35rem; font-size: .72rem; inset: auto .3rem .3rem auto }
+[data-small] .card:not(:has(.more)) > .pill .icon { display: none }
+[data-small] .next > li { padding: .16rem 0 }
+[data-small] .slim .head { padding: .2rem 2.7rem .2rem .55rem; min-height: 1.9rem; font-size: .75rem; gap: .35rem }
+[data-small] .slim b { display: none }
+[data-small] .card.slim > .pill { inset: .32rem .3rem auto auto }
+[data-small] .hop { width: 1.2rem; height: 1.2rem; font-size: .7rem }
+.across[data-small]:has(> .group) .of { width: 8rem }
+
 .across .of { position: relative; flex: none; width: 9rem; flex-wrap: wrap; gap: 0; padding: .4rem .5rem; border: 1px solid var(--line); border-radius: 10px; background: var(--side) }
 .across .of h2 { font-size: .92rem; line-height: 1.2 }
 .across .of a:first-child { flex: 1 0 100% }
