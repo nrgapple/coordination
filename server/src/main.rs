@@ -222,7 +222,7 @@ fn asset(kind: &'static str, body: &'static str) -> impl IntoResponse {
 }
 
 const HTML: &str = include_str!("../../web/index.html");
-const ENDED: &str = "<!doctype html><title>This link has ended</title><meta name=viewport content='width=device-width'><meta name=color-scheme content='dark'><body style='font:1.1rem system-ui;padding:3rem 1.5rem'>This link has ended. Links work for one day. Ask whoever sent it for a new one.";
+const ENDED: &str = "<!doctype html><html lang=en><meta charset=utf-8><title>This link has ended</title><meta name=viewport content='width=device-width'><meta name=color-scheme content=dark><link rel=stylesheet href=/app.css><body class=ended><h1>This link has ended</h1><p>Links work for one day. Ask whoever sent it for a new one.</p></html>";
 const CSS: &str = include_str!("../../web/app.css");
 const JS: &str = include_str!("../../web/app.js");
 const ICON: &str = include_str!("../../web/icon.svg");
