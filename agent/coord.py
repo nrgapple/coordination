@@ -12,6 +12,7 @@ is open or at work, and ends with the last one. When T3 is gone it ends too, SIL
 
 config.json and key lie beside this file. See README.md for both.
 """
+import contextlib
 import json
 import os
 from pathlib import Path
@@ -148,14 +149,16 @@ def epoch(iso):
     return datetime.fromisoformat(re.sub(r'\.(\d+)', lambda m: '.' + m[1][:6].ljust(6, '0'), iso).replace('Z', '+00:00')).timestamp()
 
 
-def query(sql, *values):
+def database():
     """T3's own database. Read only and short, so it never holds T3 up."""
     db = sqlite3.connect((T3/'statev2.sqlite').as_uri() + '?mode=ro', uri=True, timeout=5)
-    try:
-        db.execute('pragma query_only = 1')
+    db.execute('pragma query_only = 1')
+    return contextlib.closing(db)
+
+
+def query(sql, *values):
+    with database() as db:
         return db.execute(sql, values).fetchall()
-    finally:
-        db.close()
 
 
 def remote(root):
@@ -221,6 +224,58 @@ def threads(known):
                            parent=parent, model=model or '', native=native, state=state,
                           began=epoch(began), started=epoch(created), changed=epoch(updated), **end))
     return found
+
+
+class Work:
+    """How many steps each agent took in every ten minutes of the last three hours, how full its memory is, and which chat opened
+    it. T3's history has gigabytes and no index by time, so each thread is asked by itself, and only for what is new in it."""
+    SLOT, SLOTS = 600, 18
+    STEPS = """select ordinal, updated_at, type in ('user_message', 'notification', 'checkpoint', 'system_notice')
+               from orchestration_v2_projection_turn_items where thread_id = ? and ordinal > ? order by ordinal desc"""
+    USED = """select json_extract(payload_json, '$.tokenUsage.usedTokens') used, json_extract(payload_json, '$.tokenUsage.maxTokens')
+              from orchestration_v2_projection_provider_turns where thread_id = ? and used is not null order by started_at desc limit 1"""
+    # An agent sums up its memory long before it reaches the size T3 names. How long before is seen when it does.
+    FULL = """select max(tokens) from (select json_extract(payload_json, '$.beforeTokenCount') tokens
+              from orchestration_v2_projection_turn_items where thread_id = ? and type = 'compaction' order by ordinal desc limit 5)"""
+
+    # A chat of its own that another one opened has no parent. Its first message knows who wrote it.
+    OPENER = """select coalesce(json_extract(payload_json, '$.senderThreadId'), json_extract(payload_json, '$.linkedSender.threadId'))
+                from orchestration_v2_projection_turn_items where thread_id = ? and type = 'user_message' order by ordinal limit 1"""
+
+    def __init__(self):
+        self.last, self.steps, self.full, self.known = {}, {}, {}, {}
+
+    def add(self, threads):
+        try:
+            with database() as db:
+                for t in threads:
+                    if t['state'] == 'working' or self.known.get(t['id'], [0])[0] != t['changed']:
+                        opener = None if t['parent'] else (db.execute(self.OPENER, (t['id'],)).fetchone() or [None])[0]
+                        self.known[t['id']] = t['changed'], dict(steps=self.busy(db, t['id']), memory=self.memory(db, t['id']), opener=opener)
+                    t.update({k: v for k, v in self.known[t['id']][1].items() if v is not None})
+        except sqlite3.Error as e:   # T3 has changed these tables. The rest of the report goes on.
+            print(type(e).__name__, e, file=sys.stderr, flush=True)
+
+    def busy(self, db, id):
+        first, slots, last = int(time.time()) // self.SLOT - self.SLOTS + 1, self.steps.setdefault(id, {}), self.last.get(id, -1)
+        for ordinal, at, other in db.execute(self.STEPS, (id, last)):
+            self.last[id] = max(ordinal, self.last.get(id, -1))
+            slot = int(epoch(at)) // self.SLOT
+            if slot < first:
+                break
+            slots[slot] = slots.get(slot, 0) + (not other)
+        for old in [s for s in slots if s < first or not slots[s]]:
+            del slots[old]
+        return dict(to=max(slots), of=[slots.get(s, 0) for s in range(min(slots), max(slots) + 1)]) if slots else None
+
+    def memory(self, db, id):
+        used, size = db.execute(self.USED, (id,)).fetchone() or (None, None)
+        if not used or not size:
+            return None
+        full = db.execute(self.FULL, (id,)).fetchone()[0]
+        if full:
+            self.full[size] = full
+        return round(min(1, used/(full or self.full.get(size, size))), 2)
 
 
 def jobs():
@@ -363,11 +418,12 @@ def watch(once=False):
     this = Path(__file__).stat().st_mtime
     releases, titles = publishers(), {}
     last, sent, quiet, busy = None, 0, None, False
-    env = (T3/'environment-id').read_text().strip()
+    env, work = (T3/'environment-id').read_text().strip(), Work()
     while True:
         try:
             known = projects()
             seen = dict(env=env, jobs=jobs(), threads=threads(known))
+            work.add(seen['threads'])
             busy = any(t['state'] == 'working' for t in seen['threads'])
             if releases:
                 seen['releases'] = {key: r.look() for key, r in releases.items()}

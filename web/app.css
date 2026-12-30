@@ -134,21 +134,21 @@ main > * { min-width: 0 }
 .seg button { border: none; border-radius: 0; padding: .5rem .6rem }
 
 /* ---- the tree. Every list draws its own rails: a post down the side and an arm to each entry. */
-#tree { --in: 1.05rem; --arm: 1.45rem }
+#tree { --in: 1.05rem; position: relative; isolation: isolate }
+/* The lines, drawn by wires(). They lie under the cards and take no room. */
+#wires { position: absolute; left: 0; top: 0; z-index: -1; width: 1px; height: 1px; overflow: visible; pointer-events: none; fill: none; stroke: var(--wire); stroke-width: 1.5 }
+#wires .go { stroke: color-mix(in srgb, var(--go) 55%, var(--bg)) }
+#wires .stop { stroke: var(--stop); stroke-width: 2.500 }   /* over whatever moves on the piece it shares */
+#wires .lost { stroke: var(--orange) }
+#wires .flow { stroke: var(--go); stroke-width: 2.500; stroke-linecap: round; stroke-dasharray: 9 63; animation: flow 2.4s steps(72) infinite }
+@keyframes flow { from { stroke-dashoffset: 72 } to { stroke-dashoffset: 0 } }
 .columns { display: flex; align-items: flex-start; gap: 1.25rem }
 .columns > .roots { flex: 1; min-width: 0 }
 .roots { display: grid; grid-template-columns: minmax(0, 1fr); gap: .75rem }
 .columns > .roots:has(> .group) { gap: 1.6rem }
 .team { padding-left: var(--in) }
 .team > li { position: relative; padding-top: .5rem }
-.team > li::before, .team > li::after { content: ""; position: absolute; left: -.55rem; pointer-events: none }
-.team > li::before {   /* the arm, rounded into the post */
-  top: 0; width: .55rem; height: calc(var(--arm) + 1px); border: solid var(--wire); border-width: 0 0 1.5px 1.5px; border-bottom-left-radius: 8px;
-}
-.team > li:not(:last-child)::after { top: 0; bottom: 0; border-left: 1.5px solid var(--wire) }
-.team > .on { --arm: 1.2rem }
 .on > p { font-size: .82rem; font-weight: 600; padding: .1rem 0 0 .15rem }
-.on > .team { --arm: 1.45rem }
 .on > p .icon { color: var(--blue) }
 
 .of { display: flex; align-items: center; gap: .6rem; padding-bottom: .5rem }
@@ -176,13 +176,23 @@ main > * { min-width: 0 }
 [data-look=lost] .meta b { color: var(--orange) }
 .head[aria-expanded=true] .title span, .head[aria-expanded=true] .now { display: block }
 .head:hover .title span { color: var(--blue) }
-.dot { flex: none; width: .55rem; height: .55rem; margin-top: .33rem; border-radius: 50%; border: 1.5px solid var(--muted) }
+.dot { flex: none; position: relative; width: .55rem; height: .55rem; margin-top: .33rem; border-radius: 50%; border: 1.5px solid var(--muted) }
+.ring { position: absolute; inset: -.33rem; rotate: -90deg; overflow: visible; fill: none; stroke: var(--line); stroke-width: 2.2 }
+.ring :last-child { stroke: var(--muted) }
+.ring.near :last-child { stroke: var(--orange) }
+.dot:has(.ring) { --far: .13rem }
+.strip { display: block; height: .95rem; width: 5.3rem; margin: .2rem 0 .1rem 1.05rem; overflow: visible; fill: none }
+.bars { stroke: #8f9bd0; stroke-width: 3 }
+.ground { stroke: var(--line) }
+.quiet { stroke: var(--orange); stroke-width: 1.5 }
+.busy .strip { width: 100%; height: 2.4rem; margin: .1rem 0 }
+.busy p { display: flex; justify-content: space-between; font-size: .75rem; color: var(--muted) }
 [data-look=working] > .head .dot { background: var(--go); border-color: var(--go); animation: beat 2.4s ease-out infinite }
 [data-look=waiting] > .head .dot { border-color: var(--go) }
 [data-look=blocked] > .head .dot, [data-look=failed] > .head .dot { background: var(--stop); border-color: var(--stop) }
 [data-look=lost] > .head .dot { background: var(--orange); border-color: var(--orange) }
 [data-look=done] > .head .dot { background: var(--muted) }
-@keyframes beat { from { box-shadow: 0 0 0 0 color-mix(in srgb, var(--go) 55%, transparent) } 60%, to { box-shadow: 0 0 0 .4rem transparent } }
+@keyframes beat { from { box-shadow: 0 0 0 0 color-mix(in srgb, var(--go) 55%, transparent) } 60%, to { box-shadow: 0 0 0 var(--far, .4rem) transparent } }
 .role { display: flex; align-items: center; gap: .35rem; font-size: .78rem; font-weight: 600; color: var(--lead) }
 .role small { font-weight: 400; color: var(--muted) }
 .role .icon { width: .85em; height: .85em }
@@ -197,9 +207,9 @@ main > * { min-width: 0 }
 .slim[data-look=failed] b { color: var(--stop) }
 .slim[data-look=lost] b { color: var(--orange) }
 .card.slim > .pill { top: .33rem; background: none }
-.team > li:has(> .slim) { --arm: 1.1rem; padding-top: .1rem }
+.team > li:has(> .slim) { padding-top: .1rem }
 .roots > li:has(> .slim) + li:has(> .slim) { margin-top: -.6rem }
-.team > .rest { --arm: 1.1rem; padding-top: 0 }
+.team > .rest { padding-top: 0 }
 .rest .unfold { padding-left: .6rem }
 .found { animation: found 1.8s ease-out }
 @keyframes found { from { box-shadow: 0 0 0 3px var(--pink) } to { box-shadow: 0 0 0 3px transparent } }
@@ -350,12 +360,6 @@ progress::-moz-progress-bar { background: var(--tone) }
 .next { margin-left: calc(var(--out) + var(--arm)); display: grid }
 .next > li { padding: .25rem 0 }
 .next > li:has(> .slim) { padding: 0 }
-.across li:has(> .next) > :is(.card, .of)::after { content: ""; position: absolute; left: 100%; top: 50%; width: calc(var(--out) + 3px); border-top: 1.5px solid var(--wire) }
-.next > li::before, .next > li::after { content: ""; position: absolute; left: calc(-1 * var(--arm)); pointer-events: none; border: 0 solid var(--wire) }
-.next > li::before { top: 50%; width: var(--arm); border-top-width: 1.5px }
-.next > li:not(:first-child, :last-child)::after { top: 0; bottom: 0; border-left-width: 1.5px }
-.next > li:first-child:not(:last-child)::before { bottom: 0; border-left-width: 1.5px; border-top-left-radius: 9px }
-.next > li:last-child:not(:first-child)::before { top: 0; bottom: calc(50% - 1.5px); border-width: 0 0 1.5px 1.5px; border-bottom-left-radius: 9px }
 .hop { position: absolute; left: calc(var(--arm) / -2 + .1rem); top: 50%; translate: -50% -50%; display: grid; place-items: center; width: 1.4rem; height: 1.4rem; border-radius: 50%; border: 1.5px solid var(--blue); background: var(--bg); color: var(--blue); font-size: .8rem }
 .across .head { grid-template-columns: minmax(0, 1fr); padding: .45rem .65rem; font-size: .84rem }
 .across .now { font-size: .8rem }
@@ -364,9 +368,11 @@ progress::-moz-progress-bar { background: var(--tone) }
 .across .role span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
 .across .meta { column-gap: .45rem; min-height: 1.55rem; align-items: center; padding-right: 4.2rem }
 .across .meta :is(span, .at, .uses) { display: flex; align-items: center }
-.across .meta .uses { gap: .3rem }
+.across .meta .uses { color: var(--blue) }
 .across .meta .at { font-size: 0 }
 .across .meta .icon { margin: 0; font-size: .95rem }
+.across .head:has(.strip) .meta { padding-right: 0 }   /* the pill stands beside the strip */
+.across .head .strip { margin: .15rem 0 .2rem 1.05rem }
 .slim .spot { display: grid; font-size: .9rem }
 .slim[data-look=failed] .spot { color: var(--stop) }
 .slim[data-look=lost] .spot { color: var(--orange) }
@@ -378,6 +384,9 @@ progress::-moz-progress-bar { background: var(--tone) }
 .across .slim time { display: none }
 .across .rest .unfold { padding: .35rem .3rem }
 .across:has(> .group) { --all: calc(100cqi - 11.6rem) }
+.across:has(> .me) { --all: calc(100cqi - 5.7rem) }
+.you { flex: none; width: 3.1rem; height: 3.1rem; display: grid; place-items: center; border-radius: 50%; border: 1px solid var(--line); background: var(--side); font-size: .85rem; font-weight: 600 }
+.me > .next > li { padding: .5rem 0 }
 /* Without details: small and nearly square. */
 .across[data-small] { --wide: 9.25rem; --out: .5rem; --arm: 1.5rem; gap: .7rem }
 [data-small] .card:not(.slim, :has(.more)) .head { min-height: 4.7rem; grid-template-rows: auto 1fr auto; align-content: stretch; padding: .45rem .55rem; gap: .15rem }
@@ -385,10 +394,11 @@ progress::-moz-progress-bar { background: var(--tone) }
 [data-small] .head[aria-expanded=false] .title span { -webkit-line-clamp: 3; line-clamp: 3 }
 [data-small] .card:not(.slim, :has(.more)) .role { font-size: .72rem }
 [data-small] .card:not(.slim, :has(.more)) .role span::first-letter { text-transform: uppercase }
-[data-small] .card:not(.slim, :has(.more)) .meta { grid-row: 3; flex-wrap: nowrap; padding: 0 2.6rem 0 0; min-height: 1.2rem; gap: .35rem; font-size: .72rem }
+[data-small] .card:not(.slim, :has(.more)) .meta { grid-row: 3; flex-wrap: nowrap; padding: 0 2.6rem 0 0; min-height: 1.2rem; gap: .3rem; font-size: .72rem }
 [data-small] .meta .dot { margin: 0; width: .5rem; height: .5rem }
-[data-small] .meta .icon { font-size: .85rem }
-[data-small] .meta .uses { color: var(--blue) }
+[data-small] .meta .dot:has(.ring) { margin: 0 .15rem 0 .1rem }
+[data-small] .ring { inset: -.31rem }
+[data-small] .meta .icon { font-size: .82rem }
 [data-small] [data-look=working] > .head .meta b { color: var(--go) }
 [data-small] .card:not(:has(.more)) > .pill { padding: .2rem .35rem; font-size: .72rem; inset: auto .3rem .3rem auto }
 [data-small] .card:not(:has(.more)) > .pill .icon { display: none }
@@ -417,4 +427,4 @@ progress::-moz-progress-bar { background: var(--tone) }
   #machines > li:not(.jobs) > b { display: inline }
 }
 @media (max-height: 42rem) { header { padding: .35rem 0 } #needs:not(:empty) { margin-bottom: .6rem } #filters { padding: .6rem 0 .5rem } }
-@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important } }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important } #wires .flow { display: none } }

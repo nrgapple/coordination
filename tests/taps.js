@@ -2,10 +2,16 @@
 setTimeout(async () => {
   const q = x => document.querySelector(x), all = x => [...document.querySelectorAll(x)], wait = ms => new Promise(r => setTimeout(r, ms)), out = {}, copied = []
   const go = async x => { q(x).click(); await wait(40) }
+  // Every line ends at the card it leads to, also after something has moved.
+  const lines = () => [all("#wires g:not(.flow) path").length === all("#wood :is(.next, .team) > li").length, all("#wires g:not(.flow) path").every(p => {
+    const end = p.getPointAtLength(p.getTotalLength()), at = q("#wires").getBoundingClientRect(), card = (document.getElementById(p.dataset.key) || {}).firstElementChild?.getBoundingClientRect()
+    return !card || Math.abs(at.left + end.x - card.left) < 1.5 && at.top + end.y > card.top && at.top + end.y < card.bottom
+  }), ["go", "flow", "stop", "lost"].map(k => all(`#wires .${k} path`).length)].join(" ")
+  out.lines = [lines()]
   Object.defineProperty(navigator, "clipboard", { value: { writeText: async t => { copied.push(t) } }, configurable: true })
   q('[data-key="A3"]').focus(); q('[data-key="A3"]').click()
   out.unfolds = !!q("#A3 .more"); out.focusKept = document.activeElement.dataset.key === "A3"
-  draw(); out.keptAfterRedraw = !!q("#A3 .more")
+  await wait(40); out.lines.push(lines()); draw(); out.keptAfterRedraw = !!q("#A3 .more")
   await go('[data-key="A3"]'); out.foldsAgain = !q("#A3 .more")
   await go("#A4 > .card > .pill"); out.toast = q("#toast").textContent
   await go('[data-key="A3"]'); await go('[data-key="id 3"]')
@@ -43,12 +49,12 @@ setTimeout(async () => {
     const inner = () => all("#page *").filter(e => /auto|scroll/.test(getComputedStyle(e).overflowY) && e.scrollHeight > e.clientHeight + 1).map(e => e.id || e.className)
     out.ownScroll = inner(); await go('[data-key="across"]')
     const box = x => q(x + " > .card").getBoundingClientRect()
-    out.across = [document.body.hasAttribute("data-across"), box("#A3").left > box("#A5").right, box("#A12").left > box("#A3").right, !q("#releases").offsetParent, all(".hop").length, CHOSEN.across, inner().length].join(" ")
+    out.across = [document.body.hasAttribute("data-across"), box("#A3").left > box("#A5").right, box("#A12").left > box("#A3").right, !q("#releases").offsetParent, all(".hop").length, CHOSEN.across, inner().length].join(" "); out.lines.push(lines())
     const was = !!q("#A3 .more"); await go('[data-key="A3"]'); out.acrossUnfolds = !!q("#A3 .more") !== was; await go('[data-key="A3"]')
     const wide = box("#A5").width; if (!q("#A3 .more")) await go('[data-key="A3"]')
     await go('[data-key="details"]'); out.allFold = !q("#tree .more"); await go('[data-key="A3"]'); out.oneUnfolds = !!q("#A3 .more"); await go('[data-key="A3"]')
-    out.small = [box("#A5").width < wide * .8, !q("#A5 .now"), q("#A5 .meta").textContent, all("#tree .card").every(c => c.querySelector(".spot, .at")), CHOSEN.details].join(" "); await go('[data-key="details"]')
-    location.hash = "all"; await wait(40); out.acrossAll = all(".across > .group").length
+    out.small = [box("#A5").width < wide * .8, !q("#A5 .now"), q("#A5 .meta").textContent, all("#tree .card").every(c => c.querySelector(".spot, .at")), CHOSEN.details].join(" "); out.lines.push(lines()); out.calm = !q("#tree .strip") && !!q("#A5 .ring"); await go('[data-key="details"]')
+    location.hash = "all"; await wait(40); out.acrossAll = all(".across > .group").length; out.lines.push(lines())
     location.hash = "orchard"; await wait(40); await go('[data-key="across"]'); out.back = !document.body.hasAttribute("data-across") && !!q("#agents").offsetParent
   }
   const small = all("button, nav a").filter(b => b.offsetParent && !b.classList.contains("who") && !b.classList.contains("pill") && b.getBoundingClientRect().height < 32).map(b => b.className + b.textContent.slice(0, 12))

@@ -159,22 +159,25 @@ impl Store {
                 }
                 // T3 keeps no title of what is deleted. The board remembers it.
                 let (title, how) = (line(&t["title"], 160), t["how"].as_str());
-                let row: [&(dyn ToSql + Sync); 13] = [&id, &machine, &t["parent"].as_str(), &title, &(t["native"] == true), &t["model"].as_str().unwrap_or(""),
-                    &t["state"].as_str().unwrap_or("idle"), &began, &started, &changed, &project, &t["closed"].as_f64(), &how];
+                let steps = t["steps"]["to"].as_i64().map(|to| json!({"to": to, "of":
+                    t["steps"]["of"].as_array().into_iter().flatten().take(18).map(|n| n.as_u64().unwrap_or(0).min(9999)).collect::<Vec<_>>()}));
+                let memory = t["memory"].as_f64().map(|m| m.clamp(0.0, 1.0) as f32);
+                let row: [&(dyn ToSql + Sync); 16] = [&id, &machine, &t["parent"].as_str(), &title, &(t["native"] == true), &t["model"].as_str().unwrap_or(""),
+                    &t["state"].as_str().unwrap_or("idle"), &began, &started, &changed, &project, &t["closed"].as_f64(), &how, &steps, &memory, &t["opener"].as_str()];
                 // An upsert would use up a number every time it finds the thread already there.
                 if title.is_some() || how.is_none() {
                     tx.execute(
-                        "insert into agents (id, machine, parent, title, native, model, state, began, started, changed, project, closed, how)
-                         select $1, $2, $3, coalesce($4, ''), $5, $6, $7, to_timestamp($8), coalesce(to_timestamp($9), now()), coalesce(to_timestamp($10), now()), $11, to_timestamp($12), $13
+                        "insert into agents (id, machine, parent, title, native, model, state, began, started, changed, project, closed, how, steps, memory, opener)
+                         select $1, $2, $3, coalesce($4, ''), $5, $6, $7, to_timestamp($8), coalesce(to_timestamp($9), now()), coalesce(to_timestamp($10), now()), $11, to_timestamp($12), $13, $14, $15, $16
                          where not exists (select 1 from agents where id = $1)", &row).await?;
                 }
                 // A new turn after "blocked" or "done" means somebody has answered.
                 tx.execute(
                     "update agents set machine = $2, parent = $3, title = coalesce($4, title), native = $5, model = $6, state = $7, began = to_timestamp($8),
                        started = coalesce(to_timestamp($9), started), changed = coalesce(to_timestamp($10), now()), project = coalesce($11, project),
-                       closed = to_timestamp($12), how = $13, flag = case when to_timestamp($8) > said or $12::float8 is not null then null else flag end
-                     where id = $1 and (machine, parent, title, native, model, state, began, changed, project, closed)
-                       is distinct from ($2, $3, coalesce($4, title), $5, $6, $7, to_timestamp($8), to_timestamp($10), coalesce($11, project), to_timestamp($12))",
+                       closed = to_timestamp($12), how = $13, steps = $14, memory = $15, opener = $16, flag = case when to_timestamp($8) > said or $12::float8 is not null then null else flag end
+                     where id = $1 and (machine, parent, title, native, model, state, began, changed, project, closed, steps, memory, opener)
+                       is distinct from ($2, $3, coalesce($4, title), $5, $6, $7, to_timestamp($8), to_timestamp($10), coalesce($11, project), to_timestamp($12), $14, $15, $16)",
                     &row).await?;
                 ids.push(id);
             }

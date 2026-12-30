@@ -16,7 +16,8 @@ select jsonb_build_object(
       'title', title, 'native', native, 'model', model, 'state', state, 'flag', flag, 'leads', leads, 'now', now, 'detail', detail, 'uses', uses,
       'issues', to_jsonb(issues), 'began', extract(epoch from began)::bigint, 'started', extract(epoch from started)::bigint,
       'changed', extract(epoch from changed)::bigint, 'said', extract(epoch from said)::bigint,
-      'closed', extract(epoch from closed)::bigint, 'how', how)) order by n) from shown s), '[]'),
+      'closed', extract(epoch from closed)::bigint, 'how', how,
+      'steps', steps, 'memory', round(memory::numeric, 2), 'opener', opener)) order by n) from shown s), '[]'),
   'releases', coalesce((select jsonb_agg(jsonb_strip_nulls(jsonb_build_object('project', project, 'version', version, 'phase', phase,
       'since', extract(epoch from since)::bigint, 'note', note, 'sha', left(sha, 10), 'live_at', extract(epoch from live_at)::bigint, 'checks', checks,
       'items', coalesce((select jsonb_agg(jsonb_strip_nulls(jsonb_build_object('issue', issue, 'title', title, 'state', state, 'agent', agent)) order by id)

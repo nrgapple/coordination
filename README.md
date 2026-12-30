@@ -18,7 +18,7 @@ On a wide screen the tree also opens from left to right over the whole page:
 
 ## Where things come from
 
-Most of it nobody has to report. `coord.py` reads T3's own database on each computer every 15 seconds: projects, threads, who started whom, model, working or not, archived or deleted. For a project that is published with a release script it can also read what git, the checks and the publisher leave behind. It only reads.
+Most of it nobody has to report. `coord.py` reads T3's own database on each computer every 15 seconds: projects, threads, who started whom, model, working or not, how busy in the last three hours, how full its memory is, archived or deleted. For a project that is published with a release script it can also read what git, the checks and the publisher leave behind. It only reads.
 
 **Nothing is installed to run in the background.** T3 starts `coord.py mcp` for each agent. The first one on a computer also starts the report, a process of its own that is tied to it. It goes on as long as an agent is open or at work, says how the last turn ended, and ends. When T3 itself is gone it ends within 15 minutes. With no agent at work nothing runs. The only trace is the entry `coordination` in T3's MCP settings.
 

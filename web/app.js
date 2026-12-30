@@ -33,6 +33,13 @@ function h(tag, props, ...kids) {
   return e
 }
 
+function svg(tag, props, ...kids) {
+  const e = document.createElementNS("http://www.w3.org/2000/svg", tag)
+  for (const [k, v] of Object.entries(props)) e.setAttribute(k, v)
+  e.append(...kids)
+  return e
+}
+
 function icon(name) {
   const paths = {
     copy: "M6 6V3.5h6.500v7H10M3.500 5.500H10v7H3.500z",
@@ -49,10 +56,7 @@ function icon(name) {
     across: "M1.500 6h4v4h-4zM5.500 8h5M8 8V3.500h2.500M8 8v4.500h2.500M10.500 2h4v3h-4zM10.500 6.500h4v3h-4zM10.500 11h4v3h-4z",
     all: "M3 3h4v4H3zM9 3h4v4H9zM3 9h4v4H3zM9 9h4v4H9z",
   }
-  const ns = "http://www.w3.org/2000/svg", s = document.createElementNS(ns, "svg"), p = document.createElementNS(ns, "path")
-  s.setAttribute("viewBox", "0 0 16 16"); s.setAttribute("aria-hidden", "true"); s.setAttribute("class", `icon i-${name}`)
-  p.setAttribute("d", paths[name] || paths.laptop); s.append(p)
-  return s
+  return svg("svg", { viewBox: "0 0 16 16", "aria-hidden": "true", class: `icon i-${name}` }, svg("path", { d: paths[name] || paths.laptop }))
 }
 
 // ---- words
@@ -92,7 +96,8 @@ function outline() {
   put($("projects"), [75, 60, 75, 40].map(n => h("a", null, h("i", { class: "tile bone" }), h("span", { class: "name" }, bone(n)))))
   put($("machines"), [1, 2, 3].map(() => h("li", null, h("b", null, bone(75)), h("span", null, bone(60)))))
   put($("filters"), bone(40))
-  put($("tree"), h("ul", { class: flat ? "across" : "roots", "data-small": flat && !show.details }, h("li", null, card(), team)))
+  put($("wood"), h("ul", { class: flat ? "across" : "roots", "data-small": flat && !show.details }, h("li", null, card(), team)))
+  wires()
   put($("releases"), h("div", { class: "current" }, h("article", { class: "release" }, [40, 90, 75, 90, 60, 90].map(n => bone(n)))))
 }
 
@@ -220,13 +225,40 @@ function issues(a, most = 99) {
   return a.issues.slice(0, most).map((n, i) => [i ? " " : "", repo ? h("a", { href: `https://github.com/${repo}/issues/${n}`, target: "_blank", rel: "noopener" }, `#${n}`) : `#${n}`])
 }
 
+// The ring around the dot: how full its memory is. When it is full the agent sums it up and goes on with the summary.
+const NEARLY = .85
+const memory = a => a.memory != null && `memory ${Math.round(a.memory * 100)}% full`
+const ring = a => a.memory != null && awake(a) && svg("svg", { viewBox: "0 0 20 20", "aria-hidden": "true", class: a.memory >= NEARLY ? "ring near" : "ring" },
+  svg("circle", { cx: 10, cy: 10, r: 9 }), svg("circle", { cx: 10, cy: 10, r: 9, pathLength: 100, "stroke-dasharray": `${Math.max(2, Math.round(a.memory * 100))} 200` }))
+const dot = (a, s, silent) => h("i", { class: "dot", ...(silent ? { "aria-hidden": "true" } : { role: "img", "aria-label": [STATE[s], memory(a)].filter(Boolean).join(", ") }) }, ring(a))
+
+// How busy it was in the last three hours: a bar for every ten minutes, as high as the steps it took in them. While somebody at
+// work takes no steps, the ground under the bars turns orange.
+const SLOTS = 18
+function steps(a) {
+  const now10 = Math.floor(now() / 600), { to = 0, of = [] } = a.steps || {}
+  return Array.from({ length: SLOTS }, (_, i) => of[of.length - 1 - (to - (now10 - SLOTS + 1 + i))] || 0)
+}
+function strip(a, big) {
+  const all = steps(a), sum = all.reduce((x, y) => x + y, 0), top = Math.max(40, ...all), last = all.findLastIndex(n => n > 0)
+  const quiet = look(a) === "working" ? Math.min(SLOTS - 1 - last, Math.ceil((now() - (a.began || 0)) / 600)) : 0
+  const s = svg("svg", { class: "strip", viewBox: `0 0 ${SLOTS * 5 - 2} 16`, preserveAspectRatio: big ? "none" : "xMinYMax meet", role: "img",
+    "aria-label": `${count(sum, "step")} in the last three hours` },
+    svg("path", { class: "ground", d: `M0 15.500H${SLOTS * 5 - 2}` }),
+    svg("path", { class: "bars", d: all.map((n, i) => n ? `M${i * 5 + 1.5} 15V${(15 - Math.max(1.5, n / top * 15)).toFixed(1)}` : "").join("") }))
+  if (quiet > 1) s.append(svg("path", { class: "quiet", d: `M${(SLOTS - quiet) * 5} 15.500H${SLOTS * 5 - 2}` }))
+  return big ? h("div", { class: "busy" }, s, h("p", null, h("span", null, "3 hours ago"), h("span", null, count(sum, "step")), h("span", null, "now"))) : s
+}
+
 function more(a) {
   const parent = byId.get(a.parent)
   return h("div", { class: "more" },
     a.detail && h("p", { class: "detail" }, a.detail),
+    a.steps && strip(a, true),
+    a.memory != null && h("p", { class: "facts" }, `Its memory is ${Math.round(a.memory * 100)}% full. `, a.memory >= NEARLY && "When it is full, it goes on with a summary."),
     timeline(a.project || "", `A${a.n}`),
     h("p", { class: "facts" },
-      parent ? ["Sent by ", who(parent.n), " ", parent.title] : "Started by you", `, ${day(a.started).toLowerCase()} at ${clock(a.started)}`,
+      parent ? ["Sent by ", who(parent.n), " ", parent.title] : a.opener ? ["Opened for you by ", byId.has(a.opener) ? who(byId.get(a.opener).n) : "another chat"] : "Started by you", `, ${day(a.started).toLowerCase()} at ${clock(a.started)}`,
       a.said ? [". Last word ", since(a.said, "", " ago")] : "", "."),
     a.issues.length > 0 && h("p", { class: "facts" }, "Issues ", issues(a)),
     h("div", { class: "ids" },
@@ -242,7 +274,7 @@ const spot = (id, state) => h("span", { class: "spot", role: "img", "aria-label"
 const how = a => a.how ? { deleted: "Deleted", archived: "Archived" }[a.how] : { failed: "Failed", stopped: "Stopped", lost: "Not heard from" }[look(a)]
 const slim = (a, key) => h("div", { class: "card slim", "data-look": look(a) },
   h("button", { class: "head", "aria-expanded": "false", "data-key": key, title: a.title, onclick: () => fold(key, drawAgents) },
-    across() ? spot(a.machine, STATE[look(a)]) : h("i", { class: "dot", role: "img", "aria-label": STATE[look(a)] }), h("span", { class: "title" }, a.title || "New thread"), how(a) && h("b", null, how(a)), since(ended(a), "", " ago")),
+    across() ? spot(a.machine, STATE[look(a)]) : dot(a, look(a)), h("span", { class: "title" }, a.title || "New thread"), how(a) && h("b", null, how(a)), since(ended(a), "", " ago")),
   pill(key, () => link(a)))
 
 // Only what it is about and how it stands, for the tree without details.
@@ -250,7 +282,7 @@ const small = (a, key, s) => h("div", { class: "card", "data-look": s, "data-lea
   h("button", { class: "head", "aria-expanded": "false", "data-key": key, title: a.now || a.title, onclick: () => fold(key, drawAgents) },
     a.leads && h("span", { class: "role" }, icon("pick"), h("span", null, a.leads)),
     h("span", { class: "title" }, h("span", null, a.title || "New thread")),
-    h("span", { class: "meta" }, h("i", { class: "dot", "aria-hidden": "true" }), h("b", null, s === "lost" ? "Lost" : how(a) || STATE[s].split(" for ")[0]), spot(a.machine), a.uses && a.uses !== a.machine && h("span", { class: "uses" }, spot(a.uses)))),
+    h("span", { class: "meta" }, dot(a, s, true), h("b", null, s === "lost" ? "Lost" : how(a) || STATE[s].split(" for ")[0]), spot(a.machine), a.uses && a.uses !== a.machine && h("span", { class: "uses" }, spot(a.uses)))),
   pill(key, () => link(a)))
 
 function card(a, root) {
@@ -264,18 +296,20 @@ function card(a, root) {
     s !== "working" && h("b", null, how(a) || (flat && s === "waiting" ? "Waiting" : STATE[s])),
     busy ? since(a.began || a.changed) : !(flat && s === "waiting") && since(ended(a), "", " ago"),
     !flat && model(a.model),
-    a.uses && a.uses !== a.machine && h("span", { class: "uses" }, flat ? "on " : "runs on ", at(a.uses)),
+    a.uses && a.uses !== a.machine && h("span", { class: "uses" }, !flat && "runs on ", at(a.uses)),
     !flat && a.issues.length > 0 && a.issues.slice(0, 3).map(n => `#${n}`).join(" ") + (a.issues.length > 3 ? " …" : ""),
     !flat && busy && a.now && a.said && now() - a.said > 1500 && since(a.said, "said ", " ago"),
   ].filter(Boolean)
-  const size = team.length > 0 && count(team.length, "agent") + (!up || flat ? "" : up === team.length ? " working" : `, ${up} working`)
-  const role = a.leads ? [icon("pick"), h("span", null, `In charge of ${a.leads}`, size && h("small", null, ` · ${up && up < team.length ? flat ? `${up}/${team.length}` : `${up} of ${team.length} working` : size}`))] : size && [icon("pick"), h("span", null, `Coordinates ${size}`)]
+  const over = !team.some(awake)
+  const size = team.length > 0 && count(team.length, "agent") + (over ? team.length > 1 ? ", all finished" : ", finished" : !up || flat ? "" : up === team.length ? " working" : `, ${up} working`)
+  const role = a.leads ? [icon("pick"), h("span", null, `In charge of ${a.leads}`, size && h("small", null, ` · ${up && up < team.length ? flat ? `${up}/${team.length}` : `${up} of ${team.length} working` : size}`))] : size && [icon("pick"), h("span", null, `${over ? "Sent" : "Coordinates"} ${size}`)]
   return h("div", { class: "card", "data-look": s, "data-leads": Boolean(a.leads && awake(a)) && "" },
     h("button", { class: "head", "aria-expanded": String(open), "data-key": key, onclick: () => fold(key, drawAgents) },
       role && h("span", { class: "role" }, role),
-      h("span", { class: "title" }, h("i", { class: "dot", role: "img", "aria-label": STATE[s] }), h("span", null, a.title || "New thread")),
+      h("span", { class: "title" }, dot(a, s), h("span", null, a.title || "New thread")),
       a.now ? h("span", { class: "now" }, a.now) : busy && !a.native && h("span", { class: "now none" }, "Has not said what it is doing"),
-      h("span", { class: "meta" }, meta.map(m => h("span", null, m)))),
+      h("span", { class: "meta" }, meta.map(m => h("span", null, m))),
+      !open && a.steps && strip(a)),
     pill(key, () => link(a)),
     open && more(a))
 }
@@ -323,6 +357,34 @@ function wood(kids) {
 function stem(p, list) {
   const [some, rest] = short(`rest ${p.key}`, list)
   return [some.map(a => twig(a)), rest]
+}
+// Whoever was sent by nobody was started by the reader. So the tree of one project begins with them.
+const you = kids => h("li", { class: "me" }, h("div", { class: "you" }, "You"), h("ul", { class: "next" }, kids))
+
+// The lines from whoever sent somebody to whom they sent, in one picture under the cards. Green towards those at work, with
+// something moving along it, red towards somebody who is stuck, orange towards somebody nobody hears from.
+const LINE = { working: "go", blocked: "stop", lost: "lost" }
+function wires() {
+  const box = $("wires").getBoundingClientRect(), flat = document.body.hasAttribute("data-across"), lines = { idle: [], lost: [], go: [], stop: [] }
+  if (!$("wood").offsetParent) return
+  for (const li of $("wood").querySelectorAll(":is(.next, .team) > li")) {
+    const one = li.firstElementChild, from = li.parentElement.parentElement.firstElementChild.getBoundingClientRect(), to = one.getBoundingClientRect()
+    const looks = (one.dataset.look ? [one] : [...li.querySelectorAll(":scope > .team > li > .card")]).map(c => LINE[c.dataset.look])
+    const kind = ["stop", "go", "lost"].find(k => looks.includes(k)) || "idle"
+    const x = to.left - box.left, y = to.top - box.top + (flat ? to.height / 2 : Math.min(to.height / 2, 15)), n = v => v.toFixed(1)
+    let d
+    if (flat) {   // out of the middle of the card, along the post, into the middle of the next
+      const x0 = from.right - box.left, y0 = (from.top + from.bottom) / 2 - box.top, post = x0 + (x - x0) * .3, r = Math.min(9, Math.abs(y - y0) / 2), s = Math.sign(y - y0)
+      d = r < 1 ? `M${n(x0)} ${n(y0)}H${n(x)}` : `M${n(x0)} ${n(y0)}H${n(post - r / 2)}Q${n(post)} ${n(y0)} ${n(post)} ${n(y0 + s * r)}V${n(y - s * r)}Q${n(post)} ${n(y)} ${n(post + r)} ${n(y)}H${n(x)}`
+    } else {
+      const post = li.getBoundingClientRect().left - box.left - 8
+      d = `M${n(post)} ${n(from.bottom - box.top)}V${n(y - 8)}Q${n(post)} ${n(y)} ${n(post + 8)} ${n(y)}H${n(x)}`
+    }
+    lines[kind].push([li.id || `${li.parentElement.parentElement.id} ${li.className}`, d])
+  }
+  const { idle, lost, go, stop } = lines
+  put($("wires"), Object.entries({ idle, lost, go, flow: go, stop }).map(([kind, list]) =>
+    svg("g", { class: kind, "data-key": kind }, ...list.map(([key, d]) => svg("path", { d, "data-key": key })))))
 }
 
 // Side by side as far as there is room, each one onto the shortest column.
@@ -393,9 +455,10 @@ function drawAgents() {
     flat && h("button", { "aria-pressed": String(show.details), "data-key": "details", onclick: () => choose("details", !show.details) }, icon(show.details ? "on" : "off"), "Details"),
     h("button", { id: "turn", "aria-pressed": String(flat), "data-key": "across", "aria-label": "Tree from left to right", title: flat ? "Back to the list" : "Tree from left to right", onclick: turn }, icon("across")))
   const groups = [...state.projects, OTHER].map(p => [p, roots(list.filter(a => (a.project || "") === p.key))]).filter(([, r]) => r.length).sort((a, b) => b[1].some(awake) - a[1].some(awake))
-  put($("tree"), !groups.length ? h("p", { class: "empty" }, list.length ? "Everybody has finished." : "Nothing happened here in the last day.")
-    : flat ? (columns = room(), wood(pick ? stem(...groups[0]) : groups.map(([p, r]) => group(p, r))))
+  put($("wood"), !groups.length ? h("p", { class: "empty" }, list.length ? "Everybody has finished." : "Nothing happened here in the last day.")
+    : flat ? (columns = room(), wood(pick ? you(stem(...groups[0])) : groups.map(([p, r]) => group(p, r))))
     : spread(pick ? listing(...groups[0]) : groups.map(([p, r]) => [1 + r.reduce((n, a) => n + size(a), 0), group(p, r)])))
+  wires()
   const open = opened.has("everything")
   put($("everything"), h("button", { class: "unfold", "aria-expanded": String(open), "data-key": "everything", onclick: () => fold("everything", drawAgents) }, icon("log"), pick ? "Everything that happened here" : "Everything that happened"),
     open && timeline(pick, "", true))
@@ -610,6 +673,7 @@ addEventListener("hashchange", () => {
 })
 document.addEventListener("visibilitychange", () => { if (!document.hidden) look_up() })
 new ResizeObserver(() => { if (state && room() !== columns) drawAgents() }).observe($("tree"))
+new ResizeObserver(wires).observe($("wood"))
 setInterval(tick, 1000)
 arrange()
 rest()

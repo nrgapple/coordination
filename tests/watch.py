@@ -50,7 +50,9 @@ t3.executescript('''
 create table projection_projects (project_id, title, workspace_root, project_icon_json, deleted_at);
 create table orchestration_v2_projection_threads (thread_id, project_id, title, created_at, updated_at, archived_at, deleted_at, payload_json);
 create table orchestration_v2_projection_runs (thread_id, status, requested_at, completed_at, ordinal, payload_json);
-create table orchestration_v2_projection_subagents (child_thread_id, status, started_at, updated_at);''')
+create table orchestration_v2_projection_subagents (child_thread_id, status, started_at, updated_at);
+create table orchestration_v2_projection_turn_items (thread_id, ordinal, type, updated_at, payload_json);
+create table orchestration_v2_projection_provider_turns (thread_id, started_at, payload_json);''')
 iso = lambda ago=0: time.strftime('%Y-%m-%dT%H:%M:%S.123Z', time.gmtime(time.time() - ago))
 for p in [('p1', 'The Orchard', HOME/'orchard', None), ('p2', 'Orchard films', HOME, None), ('p3', 'Diary', HOME, None), ('p4', 'Soup & bread', HOME, '{"kind":"emoji","emoji":"🍲"}')]:
     t3.execute('insert into projection_projects values (?, ?, ?, ?, null)', (p[0], p[1], str(p[2]), p[3]))
@@ -68,6 +70,14 @@ thread('soup', 'p4', 'Stir', status='failed')
 thread('old', 'p1', 'Old', ago=200000)
 thread('gone', 'p1', 'Deleted thread', deleted=iso(30))
 thread('away', 'p1', 'Put away', ago=200000, archived=iso(30))
+
+
+# Steps: two now, one twenty minutes ago, one too long ago, and one message, which is no step. Its memory was last summed up at 400 tokens.
+for ordinal, type, ago in [(1, 'user_message', 20000), (2, 'reasoning', 20000), (3, 'compaction', 19000), (4, 'command_execution', 1200), (5, 'notification', 0), (6, 'reasoning', 0)]:
+    t3.execute('insert into orchestration_v2_projection_turn_items values (?, ?, ?, ?, ?)', ('boss', ordinal, type, iso(ago), json.dumps(dict(senderThreadId='elder', beforeTokenCount=400) if ordinal in (1, 3) else {})))
+for id, used, ago in [('boss', 100, 9), ('film', 300, 9), ('boss', None, 1)]:
+    t3.execute('insert into orchestration_v2_projection_provider_turns values (?, ?, ?)', (id, iso(ago), json.dumps(dict(tokenUsage=dict(usedTokens=used, maxTokens=1000)) if used else {})))
+now = int(time.time()) // 600
 
 
 def agent(thread='boss'):
@@ -111,6 +121,9 @@ try:
     is_({t['id']: (t['project'], t['state'], t['parent'], t['title'], t.get('how')) for t in first['threads']}, dict(
         boss=('orchard', 'working', None, 'Harvest', None), film=('orchard', 'idle', 'boss', 'Cut the film', None), soup=('soup-bread', 'failed', None, 'Stir', None),
         gone=('orchard', 'idle', None, None, 'deleted'), away=('orchard', 'idle', None, 'Put away', 'archived')))
+    boss, film = ({k: t.get(k) for k in ('steps', 'memory', 'opener')} for id in ('boss', 'film') for t in first['threads'] if t['id'] == id)
+    is_(boss, dict(steps=dict(to=now, of=[1, 0, 1]), memory=.25, opener='elder'))
+    is_(film['memory'], .75)     # it has never been full itself. What the others were counts
     is_(first['projects'], dict(orchard=dict(key='orchard', name='The Orchard', repo='example/Orchard', icon=None), **{'soup-bread': dict(key='soup-bread', name='Soup & bread', repo=None, icon='🍲')}))
 
     def ask(a):

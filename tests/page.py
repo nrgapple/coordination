@@ -43,6 +43,18 @@ def evening():
         agent(41, 'mini', 'Print layout', project='gazette', state='idle', flag='done', now='Done: fits on two pages', ago=400),
         agent(50, 'air', 'Shopping list by aisle', project='recipes', state='idle', now=None, ago=700),
     ]
+    # How busy they were in the last three hours, and how full the memory of those is of which it is known.
+    for a in agents:
+        k, ago = a['n'], (t - a['began'])//600 if a['state'] == 'working' else (t - a['changed'])//600
+        if a['state'] == 'working' or ago < 18:
+            of = [(k*37 + i*i*13 + i*29) % 61 + (i*k) % 23 for i in range(18 if a['state'] == 'working' and ago > 17 else max(1, min(18, ago + 1)))]
+            a['steps'] = dict(to=t//600 - (0 if a['state'] == 'working' else ago), of=of)
+        if not a['native']:
+            a['memory'] = (k*31 % 90)/100
+    byn = {a['n']: a for a in agents}
+    byn[2]['steps'] = dict(to=t//600 - 5, of=[12, 48, 40, 66, 21, 9])     # says it works, but does nothing
+    byn[5]['memory'] = .93
+    byn[2]['opener'] = 'an older chat'
     items = [dict(issue=86, title='Open the hill farm and the river orchard', state='ready', agent=3), dict(issue=102, title='Harvest animations: ladders, baskets and the last hand-made moves', state='working', agent=4),
              dict(issue=60, title='The dog looks where it is going before it runs', state='merged'), dict(title='Shorter pause between two days', state='planned')]
     live = [dict(project='orchard', version=54 - i, phase='live', since=t - 3600*(1 + i*5), live_at=t - 3600*(1 + i*5), checks=391459 - i*9000, sha='996b513042',

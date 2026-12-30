@@ -176,6 +176,14 @@ try:
     is_(log(thing='A4')[0]['text'], 'Deleted in T3')
     watch('pc', threads=[dict(id='never seen', state='idle', changed=t, closed=t, how='deleted')])
     is_(len(state()['agents']), 4)
+    # How busy somebody is and how full their memory goes to the page, and into the log it does not.
+    for n in (3, 4):
+        watch('air', threads=[dict(id='runner', title='Runner', state='working', began=t-60, started=t-60, changed=t, steps=dict(to=7, of=[0, n, 'x', -1]), memory=n/2 - 1.18, opener='boss')])
+    runner = next(a for a in state()['agents'] if a['id'] == 'runner')
+    is_([runner.get(k) for k in ('steps', 'memory', 'opener')], [dict(to=7, of=[0, 4, 0, 0]), .82, 'boss'])
+    is_(len(http('/api/log?thing=A' + str(runner['n']), Cookie=cookie)[2]), 1)
+    watch('air', threads=[dict(id='runner', title='Runner', state='idle', changed=t - 90000)])
+    is_([a['id'] for a in state()['agents'] if a['id'] == 'runner'], [])
 
     # Releases: planned by hand, then followed by what git and the checks say.
     v10 = dict(version=10, sha='a'*40, at=t-5000, checks=300000, publish=10000, items=[dict(issue=1, title='One')])
