@@ -67,6 +67,11 @@ async fn signed_in(app: &App, headers: &HeaderMap) -> Result<bool, Fault> {
 
 async fn page(State(app): Shared, headers: HeaderMap) -> Result<Response, Down> {
     if !signed_in(&app, &headers).await? {
+        // Whoever draws the preview of a link in a message would see only the way to the sign-in.
+        let agent = headers.get(header::USER_AGENT).and_then(|a| a.to_str().ok()).unwrap_or("").to_lowercase();
+        if ["facebookexternalhit", "bot", "whatsapp", "preview"].iter().any(|w| agent.contains(w)) {
+            return Ok(Html(format!("<!doctype html><meta charset=utf-8><title>Coordination</title>{}", preview(&app.site, "Coordination", WHAT))).into_response());
+        }
         return Ok(Redirect::to(&app.gate).into_response());
     }
     Ok(([(header::CACHE_CONTROL, "no-store")], Html(app.page.clone())).into_response())
@@ -148,10 +153,11 @@ async fn unshare(State(app): Shared, headers: HeaderMap, Query(q): Query<HashMap
 
 /// The same page for whoever has a link. The three below take nothing but the link, and all they can do is read.
 async fn guest_page(State(app): Shared, Path(token): Path<String>) -> Result<Response, Down> {
-    if app.store.shared(&token).await?.is_none() {
+    let Some((project, _)) = app.store.shared(&token).await? else {
         return Ok((StatusCode::GONE, [(header::CACHE_CONTROL, "no-store")], Html(ENDED)).into_response());
-    }
-    Ok(([(header::CACHE_CONTROL, "no-store")], Html(app.guest.clone())).into_response())
+    };
+    let head = preview(&app.site, project["name"].as_str().unwrap_or("Coordination"), &format!("{WHAT} This link works for one day."));
+    Ok(([(header::CACHE_CONTROL, "no-store")], Html(app.guest.replace("{{preview}}", &head))).into_response())
 }
 
 async fn guest_state(State(app): Shared, Path(token): Path<String>, headers: HeaderMap) -> Result<Response, Down> {
@@ -217,10 +223,21 @@ async fn rpc(State(app): Shared, headers: HeaderMap, body: Bytes) -> Result<Resp
     })
 }
 
-fn asset(kind: &'static str, body: &'static str) -> impl IntoResponse {
+fn asset(kind: &'static str, body: impl IntoResponse) -> impl IntoResponse {
     ([(header::CONTENT_TYPE, kind), (header::CACHE_CONTROL, "public, max-age=31536000, immutable")], body)
 }
 
+const WHAT: &str = "Who is working on what, and what ships next.";
+/// What messengers show of a link. A project's name comes from T3, so it is made harmless here.
+fn preview(site: &str, title: &str, text: &str) -> String {
+    let safe = |s: &str| s.replace('&', "&amp;").replace('<', "&lt;").replace('"', "&quot;");
+    let of = |key: &str, value: &str| format!("<meta property=\"og:{key}\" content=\"{}\">", safe(value));
+    let picture = format!("{site}/preview.png?v={}", PREVIEW.len());
+    [of("type", "website"), of("site_name", "Coordination"), of("title", title), of("description", text), of("image", &picture), of("image:width", "1200"), of("image:height", "630"),
+        "<meta name=\"twitter:card\" content=\"summary_large_image\"><link rel=\"apple-touch-icon\" href=\"/icon.png\">".into()].concat()
+}
+
+const PREVIEW: &[u8] = include_bytes!("../../web/preview.png");     // web/preview.svg as Chrome draws it
 const HTML: &str = include_str!("../../web/index.html");
 const ENDED: &str = "<!doctype html><html lang=en><meta charset=utf-8><title>This link has ended</title><meta name=viewport content='width=device-width'><meta name=color-scheme content=dark><link rel=stylesheet href=/app.css><body class=ended><h1>This link has ended</h1><p>Links work for one day. Ask whoever sent it for a new one.</p></html>";
 const CSS: &str = include_str!("../../web/app.css");
@@ -248,13 +265,14 @@ async fn main() -> Result<(), Fault> {
     let home = var("HOME_URL", "");
     // Between these two marks stands what only the owner gets.
     let guest: String = HTML.split("<!--owner-->").enumerate().map(|(i, s)| if i == 0 { s } else { s.split_once("<!--/owner-->").map_or("", |(_, rest)| rest) }).collect();
+    let site = var("SITE", "http://127.0.0.1:8799");
     let app = Arc::new(App {
         store,
         owner: var("OWNER", "nobody"),
-        site: var("SITE", "http://127.0.0.1:8799"),
+        site: site.clone(),
         gate: var("GATE_URL", "http://127.0.0.1:8800/coordination/enter"),
         guest: guest.replace("{{v}}", stamp).replace("<body>", "<body data-guest>"),
-        page: HTML.replace("{{v}}", stamp).replace("{{home}}", &if home.is_empty() { String::new() } else { format!("<a href=\"{home}\">Infra</a>") }),
+        page: HTML.replace("{{v}}", stamp).replace("{{preview}}", &preview(&site, "Coordination", WHAT)).replace("{{home}}", &if home.is_empty() { String::new() } else { format!("<a href=\"{home}\">Infra</a>") }),
     });
     let public = Router::new()
         .route("/", get(page))
@@ -271,6 +289,8 @@ async fn main() -> Result<(), Fault> {
         .route("/app.css", get(|| async { asset("text/css", CSS) }))
         .route("/app.js", get(|| async { asset("text/javascript", JS) }))
         .route("/icon.svg", get(|| async { asset("image/svg+xml", ICON) }))
+        .route("/icon.png", get(|| async { asset("image/png", include_bytes!("../../web/icon.png").as_slice()) }))
+        .route("/preview.png", get(|| async { asset("image/png", PREVIEW) }))
         .route("/healthz", get(|State(app): Shared| async move { app.store.ping().await.map(|_| "ok").map_err(Down) }))
         .layer(DefaultBodyLimit::max(512 * 1024))
         .with_state(app.clone());

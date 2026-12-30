@@ -77,6 +77,10 @@ try:
     # Nobody gets in without a session or a key.
     is_(http('/api/state')[0], 401)
     is_(http('/')[1]['Location'], env['GATE_URL'])
+    # Only whoever draws the preview of a link gets a title and a picture instead.
+    drawn = http('/', User_Agent='Mozilla/5.0 (Macintosh) facebookexternalhit/1.1 Facebot Twitterbot/1.0')
+    assert drawn[0] == 200 and 'og:title" content="Coordination"' in drawn[2] and f'{env["SITE"]}/preview.png' in drawn[2] and 'app.js' not in drawn[2], drawn
+    is_([urllib.request.urlopen('http://' + PUBLIC + p).headers['Content-Type'] for p in ('/preview.png', '/icon.png')], ['image/png', 'image/png'])
     is_(http('/api/state', Cookie='__Host-coordination=nonsense')[0], 401)
     is_(http('/api/watch', {})[0], 401)
     is_(http('/mcp', {}, Authorization='Bearer coord_wrong')[0], 401)
@@ -355,6 +359,7 @@ try:
     assert len(link.removeprefix('/s/')) == 40, link
     status, headers, page = shared('')
     is_([status, headers['Cache-Control'], headers['Set-Cookie'], 'data-guest' in page, 'app.js' in page], [200, 'no-store', None, True, True])
+    assert 'og:title" content="Orchard"' in page and 'one day' in page, page
     for word in ('sign-out', 'Sign out', 'extras', 'sharing', '<!--', '{{', env['GATE_URL']):
         assert word not in page, word
     full, seen = state(), shared('/api/state')[2]
