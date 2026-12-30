@@ -330,19 +330,26 @@ class Clashes:
                     if tree in trees and n >= 10 and n > owner.get(tree, (0,))[0]:
                         owner[tree] = n, id
         open = {tree: {line[3:].split(' -> ')[-1].strip('"') for line in self.git(trees[tree][0], 'status', '--porcelain', '-uno')[1]} for tree in owner}
+        # Only what was committed in that checkout and is not in main counts. A branch also carries what others have done.
+        main = self.git(root, 'for-each-ref', '--format=%(refname)', *(f'refs/{at}/{name}' for at in ('heads', 'remotes/origin') for name in ('main', 'master')))[1]
+        own = {}
+        for tree in owner:
+            made = {line.split(' ', 1)[0] for line in self.git(trees[tree][0], 'reflog', '--format=%H %gs')[1] if re.match(r'\w+ (commit(?! \(merge)|rebase)', line)}
+            own[tree] = set(open[tree])
+            for line in self.git(root, 'log', '--no-merges', '--name-only', '--format=%x00%H', trees[tree][1], '--not', *main)[1] if main else []:
+                if line.startswith('\0'):
+                    mine = line[1:] in made
+                elif line and mine:
+                    own[tree].add(line)
         store = Path(root, *self.git(root, 'rev-parse', '--git-common-dir')[1][:1])/'objects'
         found = {}
         for a, b in itertools.combinations(sorted(owner), 2):
             if owner[a][1] == owner[b][1]:
                 continue
             one, two = trees[a][1], trees[b][1]
-            base = self.git(root, 'merge-base', one, two)[1]
-            if not base:
-                continue
-            changed = [set(self.git(root, 'diff', '--name-only', base[0], sha)[1]) for sha in (one, two)]
-            both = (changed[0] | open[a]) & (changed[1] | open[b])
+            both = own[a] & own[b]
             # What one has taken over from the other is no clash.
-            both &= open[a] | open[b] | set(self.git(root, 'diff', '--name-only', one, two)[1])
+            both &= both and open[a] | open[b] | set(self.git(root, 'diff', '--name-only', one, two)[1])
             if not both:
                 continue
             with tempfile.TemporaryDirectory() as aside:     # what git writes down while it tries stays out of the repository
@@ -350,8 +357,8 @@ class Clashes:
                                        GIT_OBJECT_DIRECTORY=aside, GIT_ALTERNATE_OBJECT_DIRECTORIES=str(store))
             files, sure = found.setdefault(tuple(sorted((owner[a][1], owner[b][1]))), (set(), set()))
             files |= both
-            sure |= {line for line in lines[1:] if line} if code == 1 else set()
-        return [dict(who=list(who), files=sorted(files | sure)[:20], sure=sorted(sure)[:20]) for who, (files, sure) in sorted(found.items())]
+            sure |= both & set(lines[1:]) if code == 1 else set()
+        return [dict(who=list(who), files=sorted(files)[:20], sure=sorted(sure)[:20]) for who, (files, sure) in sorted(found.items())]
 
 
 def jobs():

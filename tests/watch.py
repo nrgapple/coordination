@@ -65,6 +65,15 @@ write('orchard', fence='red\n', gate=lines, shed='old\n', tree='low\n')
 for name, colour, gate in [('boss', 'green\n', 'first\n' + lines), ('film', 'blue\n', lines + 'last\n')]:
     git('orchard', 'worktree', 'add', '-qb', name, str(HOME/'trees'/name))
     write(f'trees/{name}', fence=colour, gate=gate, shed='new\n')
+# A third branch changes what "boss" changes too, and "film" only carries it: that is no clash between the two.
+write('orchard', roof='flat\n')
+for name, roof in [('else', 'steep\n'), ('boss', 'round\n')]:
+    if name == 'else':
+        git('orchard', 'worktree', 'add', '-qb', name, str(HOME/'trees'/name))
+    else:
+        git(f'trees/{name}', 'merge', '-q', 'main')
+    write(f'trees/{name}', roof=roof)
+git('trees/film', 'merge', '-q', 'else')
 (HOME/'trees/film/tree.txt').write_text('not committed\n')
 untouched = {str(p) for p in (HOME/'orchard/.git').rglob('*')}
 
