@@ -8,7 +8,8 @@ setTimeout(() => (async () => {
   // Whoever was given a link: one project, nothing of the owner's, and everything else works.
   if (guest) {
     out.gone = ["#share", "#sharing", "#dots", "#extras", "form"].filter(x => q(x)); out.hidden = ["#side", "#menu"].every(x => q(x).offsetParent === null && getComputedStyle(q(x)).display === "none")
-    out.until = q("#fresh").textContent.replace(/\w+ \d+:\d+.*/, "…"); out.name = q("#name").textContent; out.start = (q("#turn").click(), await wait(40), q(".you").textContent); q("#turn").click(); await wait(40)
+    out.until = q("#fresh").textContent.replace(/\w+ \d+:\d+.*/, "…"); out.name = q("#name").textContent; out.first = [document.body.hasAttribute("data-across"), ...all("#filters [aria-pressed=true]").map(b => b.textContent.trim())].join(" ")
+    out.start = q(".you").textContent; q("#turn").click(); await wait(40); view(null, true); await wait(40)
     location.hash = "all"; await wait(40); out.stays = q("#name").textContent + " " + all(".group").length; location.hash = "gazette"; await wait(40); out.stays += " " + q("#name").textContent
     Object.defineProperty(navigator, "clipboard", { value: { writeText: async t => { copied.push(t) } }, configurable: true })
     await go("#A4 > .card > .pill"); await go('[data-key="A5"]'); await wait(50); out.log = all("#A5 .more .log li").length; out.ids = all(".ids").length; out.by = q("#A5 .more .facts:last-of-type").textContent.split(",")[0]

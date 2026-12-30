@@ -476,6 +476,8 @@ body[data-across] { display: flow-root; width: max-content; min-width: 100%; min
 [data-pulled], [data-pulled] * { cursor: grabbing !important; user-select: none }
 /* A finger moves it like a map (app.js). By itself the browser keeps to the direction a finger began with. */
 body[data-across] { touch-action: none }
+/* When Safari has magnified the page (settled() in app.js), two fingers may bring it back. */
+body[data-large], [data-large] :is(#side, [popover]) { touch-action: auto }
 [data-across] #tree { transform-origin: 0 0 }
 [data-across] :is(#page, main, #agents) { display: contents }
 [data-across] :is(#page > header, #needs, #filters:not([popover])) { position: sticky; left: calc(var(--strip) + var(--edge)); width: var(--room); margin-left: calc(var(--strip) + var(--edge)); margin-right: 0 }

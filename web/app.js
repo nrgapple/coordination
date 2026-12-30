@@ -18,10 +18,11 @@ const opened = new Set()         // what the reader has unfolded, by key, so a r
 const guest = "guest" in document.body.dataset
 const api = guest ? location.pathname.replace(/\/+$/, "") : ""
 
-// What the reader chose stays on this device.
-const own = guest ? "guest " : ""
+// What the reader chose stays on this device. Whoever opens a shared link begins with what the project looks like as a whole: the
+// tree from left to right, and on every card what is being done.
+const own = guest ? "guest " : "", first = guest ? { across: "1", details: "0", doing: "1" } : {}
 const kept = {
-  get: key => { try { return localStorage.getItem(own + key) } catch { return null } },
+  get: key => { try { return localStorage.getItem(own + key) ?? first[key] ?? null } catch { return first[key] ?? null } },
   set: (key, value) => { try { localStorage.setItem(own + key, value) } catch { /* a private window */ } },
 }
 // How many hours back finished agents are shown, whether agents sent by others are, and in the tree from left to right what
@@ -568,8 +569,32 @@ addEventListener("click", e => {   // the end of a drag opens nothing
   if (!pan.still && e.detail) { e.preventDefault(); e.stopPropagation() }
   pan.still = true
 }, true)
+// Safari leaves the page magnified after a phone is folded or opened (382 points of page over 466 of screen), and loading it
+// again keeps that. The page does not zoom, so nobody could pinch it back either. What helps is to say its size anew, and when
+// that does not, an address it has not seen yet. Until then two fingers zoom the page as anywhere else.
+const large = () => (window.visualViewport?.scale || 1) > 1.02
+const nap = ms => new Promise(r => setTimeout(r, ms))
+async function settled() {
+  const mine = settled.last = {}, view = document.querySelector("meta[name=viewport]")
+  await nap(500)
+  document.body.toggleAttribute("data-large", large())
+  if (!large()) sessionStorage.removeItem("fresh")
+  if (settled.last !== mine || !large() || fingers.size || !matchMedia("(pointer: coarse)").matches) return
+  view.content = "width=device-width, initial-scale=1, maximum-scale=1"
+  await nap(300)
+  view.content = "width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no"
+  await nap(300)
+  document.body.toggleAttribute("data-large", large())
+  if (!large() || fingers.size || sessionStorage.getItem("fresh")) return     // once, or it might go on for ever
+  sessionStorage.setItem("fresh", "1")
+  location.replace(`${location.pathname}?${Date.now().toString(36)}${location.hash}`)
+}
+if (location.search) history.replaceState(null, "", location.pathname + location.hash)
+window.visualViewport?.addEventListener("resize", settled)
+for (const kind of ["load", "pageshow"]) addEventListener(kind, settled)
 // Safari zooms the page with two fingers whatever the page says, unless it is told here. On a Mac these come from the trackpad.
 for (const kind of ["gesturestart", "gesturechange"]) addEventListener(kind, e => {
+  if (large()) return
   e.preventDefault()
   if (fingers.size || !across()) return
   if (kind === "gesturestart") pan.pinch = [zoom, under(e.clientX, e.clientY)]
