@@ -79,7 +79,8 @@ def evening():
         branches=[dict(project='orchard', name='feat/lanterns-62', ahead=16, behind=41, since=t - 190000, last=t - 1300, issues=[62], title='Lanterns along the paths at night', loose=3, agent=4),
                   dict(project='orchard', name='feat/rain-on-the-roof', ahead=5, behind=12, since=t - 90000, last=t - 40000, issues=[], loose=0, agent=1),
                   dict(project='orchard', name='try/snow', ahead=0, behind=3, issues=[], loose=12, agent=2),
-                  dict(project='orchard', name='feat/well-31', ahead=2, behind=260, since=t - 150000, last=t - 140000, issues=[31], title='The old well can be used', loose=0),
+                  dict(project='orchard', name='feat/well-31', ahead=2, behind=260, since=t - 150000, last=t - 20000, issues=[31], title='The old well can be used', loose=0),
+                  dict(project='orchard', name='feat/scarecrow', ahead=1, behind=4, since=t - 9000, last=t - 9000, issues=[], loose=0),
                   dict(project='orchard', name='try/kites', ahead=0, behind=30, issues=[], loose=2),
                   *(dict(project='orchard', name=f'feat/{name}', ahead=n, behind=300 + 90 * n, since=t - 86400 * (5 + n), last=t - 86400 * (3 + n), issues=[], loose=0) for n, name in enumerate(['geese', 'cider-press', 'fences-2', 'a-very-long-name-of-something-that-nobody-remembers'], 1))])
 

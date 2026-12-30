@@ -358,7 +358,9 @@ progress::-moz-progress-bar { background: var(--tone) }
 .much { grid-column: 2 / -1; display: block; width: 100%; height: .3rem; margin-top: .25rem; border-radius: 3px; background: var(--line) }
 .much rect { fill: var(--orange) }
 .older .unfold { font-size: .85rem }
-.apart .tally:has(+ .branches) + .branches + .older { border-top: 1px solid var(--line); margin-bottom: -.5rem }
+.left .tally { padding-bottom: .35rem }
+.older { border-top: 1px solid var(--line); margin-bottom: -.5rem }
+.left + .older { margin-top: -.7rem }
 .history h2 { font-size: 1.02rem; letter-spacing: -.015em; padding: .4rem 0 0 }
 .history h3 { font-size: .78rem; font-weight: 600; color: var(--muted); padding: .7rem 0 .2rem }
 .history ol { border-top: 1px solid var(--line) }

@@ -644,8 +644,9 @@ function past(r) {
       h("p", { class: "facts" }, r.sha && `commit ${r.sha}`), timeline(r.project, key)))
 }
 
-// Work that is in no release: branches with commits that neither main nor the next release has. First those that somebody works
-// on or that moved in the last two days, the longest on top. The rest is one line until it is opened.
+// Work that is in no release: branches with commits that neither main nor the next release has. First those that somebody is on,
+// the longest on top. Then those that were left in the last half day, which are easily forgotten. The rest is one line until it
+// is opened.
 const plainly = b => {
   const name = b.name.split("/").at(-1).replace(/[-_]+\d+$/, "").replace(/[-_]+/g, " ")
   return name[0].toUpperCase() + name.slice(1)
@@ -653,13 +654,15 @@ const plainly = b => {
 const topic = b => named({ project: b.project }, { issue: b.issues[0], title: b.title || plainly(b) })
 function branches(next) {
   const all = (state.branches || []).filter(b => b.project === pick), by = b => state.agents.find(a => a.n === b.agent)
-  const [live, old] = [true, false].map(on => all.filter(b => on === (b.last > now() - 2 * 86400 || Boolean(by(b) && awake(by(b))))))
+  const rank = b => by(b) && awake(by(b)) ? 0 : b.last > now() - 12 * 3600 ? 1 : 2, [live, left, old] = [0, 1, 2].map(r => all.filter(b => rank(b) === r))
   if (!all.length) return
-  const open = opened.has("branches"), sum = live.reduce((n, b) => n + b.ahead, 0), most = Math.max(1, ...live.map(b => b.ahead))
+  const open = opened.has("branches"), fresh = [...live, ...left], sum = fresh.reduce((n, b) => n + b.ahead, 0), most = Math.max(1, ...live.map(b => b.ahead))
+  const short = list => h("ul", { class: "items" }, list.map(b => h("li", { "data-key": `branch ${b.name}`, title: b.name }, h("span", { class: "what" }, topic(b)),
+    h("small", null, b.last ? [count(b.ahead, "commit"), ", ", since(b.last, "", " ago")] : `${count(b.loose, "file")} not committed`))))
   return h("section", { class: "release apart", "data-key": "apart" },
     h("h2", null, "Not in a release yet"),
-    live.length > 0 && [h("p", { class: "tally" }, `${count(sum, "commit")} on ${count(live.length, "branch", "branches")}, neither live nor in ${next ? `v${next.version}` : "a release"}`),
-      h("ul", { class: "branches" }, live.sort((a, b) => b.ahead - a.ahead).map(b => {
+    fresh.length > 0 && h("p", { class: "tally" }, `${count(sum, "commit")} on ${count(fresh.length, "branch", "branches")}, neither live nor in ${next ? `v${next.version}` : "a release"}`),
+    live.length > 0 && h("ul", { class: "branches" }, live.sort((a, b) => b.ahead - a.ahead).map(b => {
         const a = by(b)
         return h("li", { "data-key": `branch ${b.name}`, title: b.name },
           a?.kind ? sort(a) : h("span", { class: "sort", "data-tone": "none" }, picture("git-branch")),
@@ -667,10 +670,11 @@ function branches(next) {
           h("p", { class: "facts" }, b.ahead ? [h("b", null, count(b.ahead, "commit")), " ", since(b.since, "in "), b.last < now() - 3600 && [", ", since(b.last, "the last ", " ago")]] : h("b", null, "No commit yet"),
             b.loose > 0 && `, ${count(b.loose, "file")} not committed`, b.behind > 200 && `, ${b.behind} behind main`),
           svg("svg", { "aria-hidden": "true", class: "much" }, svg("rect", { width: `${Math.max(2, b.ahead / most * 100)}%`, height: "100%" })))
-      }))],
+      })),
+    left.length > 0 && h("div", { class: "left" }, h("p", { class: "tally" }, "Nobody is on these any more"), short(left)),
     old.length > 0 && h("div", { class: "older" },
-      h("button", { class: "unfold", "aria-expanded": String(open), "data-key": "branches", onclick: () => fold("branches", drawReleases) }, icon("more"), `${count(old.length, "older branch", "older branches")} nobody works on`),
-      open && h("ul", { class: "items" }, old.map(b => h("li", { "data-key": `branch ${b.name}`, title: b.name }, h("span", { class: "what" }, topic(b)), h("small", null, b.last ? [count(b.ahead, "commit"), ", ", since(b.last, "", " ago")] : `${count(b.loose, "file")} not committed`))))))
+      h("button", { class: "unfold", "aria-expanded": String(open), "data-key": "branches", onclick: () => fold("branches", drawReleases) }, icon("more"), `${count(old.length, "older branch", "older branches")}`),
+      open && short(old)))
 }
 
 function drawReleases() {

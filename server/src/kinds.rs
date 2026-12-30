@@ -199,7 +199,7 @@ pub fn heard(kept: &Value, said: Option<&str>, a: &Value, project: &str, did: &V
 
 /// The icons to pick from, and which of them others at work have picked.
 pub fn shelf(state: &Value, project: Option<&str>, me: Option<&str>) -> String {
-    let mut out = String::from("Pick the one that fits the kind of work you do, not the task of the moment. Then `now` with icon: its name and what you are in 1 to 3 words, such as \"film-strip Motion from film\". Any other icon of Phosphor's works too.");
+    let mut out = String::from("Pick the one that fits the kind of work you do, not the task of the moment. Then `now` with icon: its name and what you are in 1 to 3 words, such as \"acorn Squirrel expert\". Any other icon of Phosphor's works too.");
     for s in &book().shelf {
         out += &format!("\n{}: {}", s.about, s.icons.join(" "));
     }
