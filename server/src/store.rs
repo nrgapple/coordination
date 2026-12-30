@@ -388,11 +388,14 @@ impl Store {
         if let Some((w, false)) = waits {
             answer += &format!(". A{w} is not at work any more");
         }
+        let mut told: Vec<i32> = vec![];
         for r in tx.query("select o.n, c -> 'sure' from machines, jsonb_array_elements(clashes) c, agents o
                            where c -> 'who' ? $1 and c -> 'sure' <> '[]' and c -> 'who' ? o.id and o.id <> $1 order by 1", &[&id]).await? {
             let files: Vec<String> = r.get::<_, Value>(1).as_array().into_iter().flatten().take(5).filter_map(|f| f.as_str().map(str::to_string)).collect();
+            told.push(r.get(0));
             answer += &format!(". A{} changes the same, git cannot combine it: {}", r.get::<_, i32>(0), files.join(", "));
         }
+        tx.execute("update agents set told = $2 where id = $1 and told <> $2", &[&id, &told]).await?;
         // Its icon. The question comes last and seldom.
         let row = tx.query_one("select jsonb_build_object('title', title, 'now', now, 'short', short, 'leads', leads), coalesce(did, 'null'), coalesce(icon, 'null'), extract(epoch from now())::bigint,
                                   coalesce((select name from projects where key = agents.project), '') from agents where id = $1", &[&id]).await?;

@@ -26,7 +26,8 @@
 * { box-sizing: border-box }
 body, h1, h2, h3, p, ul, ol { margin: 0 }
 ul, ol { padding: 0; list-style: none }
-body { color: var(--ink); background: var(--bg); font-variant-numeric: tabular-nums; overflow-wrap: break-word }
+/* --view is the width that is seen, set in app.js, --strip what the panel takes of it, --edge the margin and --room the rest. */
+body { --strip: 0rem; --edge: 1rem; --room: calc(var(--view, 100vw) - var(--strip) - 2 * var(--edge)); color: var(--ink); background: var(--bg); font-variant-numeric: tabular-nums; overflow-wrap: break-word }
 a { color: inherit }
 button {
   color: inherit; background: var(--panel); font: inherit; font-size: .82rem; cursor: pointer;
@@ -66,9 +67,9 @@ small, h3, time { font-size: inherit }
 .tile.emoji { background: none; font-size: 1.2rem }
 .tile.all { background: none; color: var(--lead); font-size: 1.25rem }
 
-#page { container: page / inline-size; min-width: 0; overflow-x: clip }
-#page > * { width: min(100% - 2rem, 104rem); margin-inline: auto }
-header { display: flex; align-items: center; gap: .5rem; padding: .7rem 0 }
+#page { container: page / inline-size; margin-left: var(--strip); overflow-x: clip }
+#page > * { width: calc(100% - 2 * var(--edge)); margin-inline: auto }
+header { container: head / inline-size; display: flex; align-items: center; gap: .3rem; padding: .3rem 0 }
 #menu, #dots, #share { display: grid; padding: .5rem; font-size: 1.25rem; background: none; border-color: transparent; color: var(--muted) }
 #menu { margin-left: -.5rem }
 #dots { margin-right: -.5rem }
@@ -104,15 +105,44 @@ h1 { flex: 1; min-width: 0; font-size: 1.25rem; line-height: 1.2; letter-spacing
 #needs .warn { background: var(--panel); border-color: var(--orange) }
 #needs .warn b { color: var(--orange) }
 
-/* On a phone the two halves of a project that has releases take turns. */
-#halves { position: sticky; top: 0; z-index: 2; display: none; background: var(--bg); border-bottom: 1px solid var(--line); margin-bottom: .9rem }
+/* The two halves of a project that has releases take turns: two words in one frame. On a phone in a row of their own, which stays. */
+#halves { display: none; padding: 2px; background: var(--side); border: 1px solid var(--line); border-radius: 9px }
 [data-releases] #halves { display: flex }
-#halves a { flex: 1; padding: .6rem 0 .55rem; text-decoration: none; font-weight: 600; font-size: .95rem; color: var(--muted); border-bottom: 2px solid transparent; margin-bottom: -1px }
-#halves span { font-weight: 400; font-size: .8rem; margin-left: .2rem }
-#halves a[aria-current] { color: var(--ink); border-color: var(--lead) }
+#halves a { display: flex; align-items: center; min-height: 2rem; padding: 0 .75rem; font-size: .87rem; font-weight: 600; text-decoration: none; white-space: nowrap; color: var(--muted); border-radius: 7px }
+#halves a[aria-current] { color: var(--ink); background: var(--line) }
+#halves span { font-weight: 400; font-size: .8rem; margin-left: .45rem }
+#halves span:empty { display: none }
+#bar { position: sticky; top: 0; z-index: 2; display: flex; gap: .4rem; background: var(--bg) }
+#page > #bar { width: 100%; padding: .3rem var(--edge) .5rem }
+#bar #halves { flex: 1; min-width: 0 }
+#bar #halves a { flex: 1 1 auto; justify-content: center; padding: 0 .5rem }
+#bar #halves span { margin-left: .35rem }
+#tools { flex: none; display: flex; align-items: center; gap: .4rem }
+#tools p { flex: 1; font-size: .87rem; color: var(--muted) }
+body:not([data-releases]) #tools { flex: 1 }
+#tools button { display: grid; place-items: center; width: 2.35rem; height: 2.35rem; padding: 0; font-size: 1.05rem; background: none; color: var(--muted); border-radius: 9px }
+#tools [aria-pressed=true] { color: var(--lead); background: var(--panel) }
+[data-half=releases] #tools { display: none }
+#boxes { display: flex; align-items: center; gap: .55rem; padding: .5rem .4rem; font-size: .8rem; background: none; border-color: transparent }
+#boxes > span { display: flex; align-items: center; gap: .2rem }
+#boxes .icon { width: 1.05rem; height: 1.05rem; color: var(--muted) }
+#boxes [data-live] > .icon { color: var(--go) }
+#boxes [data-lost] { color: var(--orange) }
+#boxes [data-lost] > .icon { color: var(--orange) }
+#boxes :is(b, time), #boxes [data-lost] > span, #boxes > span > span:not([data-n]) { display: none }
+#boxes .bone { width: 4rem }
 main { padding-bottom: 5rem }
 main > * { min-width: 0 }
-#agents { container: agents / inline-size }
+/* What comes up from below on a phone: the computers, and what the page shows. */
+[popover]:not(:popover-open) { display: none !important }
+:is(#machines, #filters)[popover] { inset: auto .5rem max(.5rem, env(safe-area-inset-bottom)); width: auto; margin: 0; padding: .8rem; color: var(--ink); background: var(--side); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 .5rem 2rem #0009 }
+:is(#machines, #filters)[popover]::backdrop { background: #191a2166 }
+#filters[popover] { display: grid; justify-content: stretch; gap: .5rem }
+#filters[popover] :is(button, .seg) { min-height: 2.6rem; font-size: .9rem }
+#filters[popover] .seg { order: -1 }
+#filters[popover] .seg:nth-last-child(1) { order: -2 }
+#filters[popover] .seg > span { width: 5.6rem }
+#filters[popover] .seg > button { flex: 1; justify-content: center }
 [data-half=agents] #releases, [data-half=releases] #agents { display: none }
 
 /* ---- the computers */
@@ -389,20 +419,28 @@ progress::-moz-progress-bar { background: var(--tone) }
 #toast { position: fixed; left: 50%; bottom: 1.5rem; translate: -50% 0; width: auto; max-width: calc(100% - 2rem); padding: .6rem 1rem; border-radius: 9px; background: var(--ink); color: var(--bg); font-size: .9rem; opacity: 0; pointer-events: none; transition: opacity .15s }
 #toast.on { opacity: 1 }
 
-@media (min-width: 48rem) {
-  body { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start }
-  [data-guest] { grid-template-columns: minmax(0, 1fr) }
-  #side { position: sticky; inset: 0 auto auto; width: 15.5rem; height: 100dvh; translate: none; visibility: visible; transition: none }
-  #veil { display: none }
-  #page > * { width: calc(100% - clamp(1.5rem, 4vw, 3rem)) }
-  header { gap: .9rem }
+@media (max-width: 40.99rem) {
+  #fresh.ok { font-size: 0 }
+  #fresh.ok::before { margin: 0 .3rem }
+  [data-guest] #fresh.ok { font-size: .78rem }
+  /* What needs the reader: one row, a tap goes there. */
+  #needs { display: flex; flex-wrap: wrap; gap: .4rem }
+  #needs:not(:empty) { margin-bottom: .2rem }
+  #needs > * { flex: 1 1 9rem; min-width: 0; min-height: 2rem; display: flex; align-items: center; gap: .4rem; padding: 0 .6rem; font-size: .8rem; border-radius: 9px }
+  #needs :is(b, span) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+  #needs span { flex: 1 1 0; min-width: 0 }
+}
+@media (min-width: 41rem) {
+  body { --edge: clamp(.75rem, 2vw, 1.5rem); --strip: 3.9rem }
+  [data-guest] { --strip: 0rem }
+  #side { translate: none; visibility: visible; transition: none }
+  [data-side=shut] #side { width: 3.9rem }
+  :is(#bar, #boxes) { display: none }
+  header { gap: .7rem; padding: .7rem 0 }
   h1 { flex: 0 1 auto; min-width: 4rem }
   #menu { margin-right: -.4rem }
-  /* Two words in one frame, like the choice of finished agents below. */
-  #halves { position: static; flex: none; margin: 0; padding: 2px; background: var(--side); border: 1px solid var(--line); border-radius: 9px }
-  #halves a { flex: none; display: flex; align-items: center; min-height: 2rem; padding: 0 .75rem; margin: 0; font-size: .87rem; border: none; border-radius: 7px }
-  #halves a[aria-current] { background: var(--line) }
-  #halves span { display: none; margin-left: .45rem }
+  #halves { flex: none }
+  #halves span { display: none }
   #machines { display: flex; flex: 1 0 auto; justify-content: flex-end; gap: 1rem; min-width: 0 }
   #machines > li:not(.jobs) { display: flex; align-items: center; gap: .3rem; padding: 0; border: none; background: none; white-space: nowrap }
   #machines > li:not(.jobs) > b { display: none; font-weight: 400; color: var(--muted) }
@@ -411,26 +449,39 @@ progress::-moz-progress-bar { background: var(--tone) }
   #filters p { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
   #filters .jobs > span { margin-right: .7rem }
   [data-half=releases] main { padding-top: .2rem }
-  #needs > * { display: flex; gap: .7rem; padding: .5rem .85rem }
+  #needs:not(:empty) { margin-bottom: .4rem }
+  #needs > * { display: flex; gap: .7rem; padding: .4rem .85rem }
   #needs span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
   #needs b { flex: none }
-  [data-side=shut] #side { width: 3.9rem }
   [data-side=shut] :is(.brand b, .name, #projects h2) { display: none }
   [data-side=shut] .n { position: absolute; top: .3rem; right: .2rem; font-size: 0 }
   [data-side=shut] .n.stuck::before { content: ""; width: .55rem; height: .55rem; border-radius: 50%; background: currentColor }
+}
+@media (max-width: 53.99rem) { #filters .jobs { display: none } }
+@media (min-width: 48rem) {
+  body[data-side=open]:not([data-guest]) { --strip: 15.5rem }
+  #side { width: var(--strip) }
+  #veil { display: none }
 }
 
 /* ---- the tree from left to right. A card has a line out to the post its agents hang on, and each of them an arm from it. */
 #filters #turn { padding: .5rem; font-size: 1rem }
 [data-across] #everything { display: none }
-[data-across] #tree { overflow: auto hidden; overscroll-behavior-x: contain; padding: .2rem .5rem 1.5rem 0; scrollbar-width: thin; scrollbar-color: var(--line) transparent }
+/* The page itself is as wide as the tree, so that a finger moves both ways at once. A tree that scrolls inside the page would take
+   only one of the two. All that is not the tree stays where it is while the page goes sideways: it sticks to the left, for which it
+   has to stand in the body itself, and so the boxes around it are none here. */
+body[data-across] { width: max-content; min-width: 100% }
+[data-across] :is(#page, main, #agents) { display: contents }
+[data-across] :is(#page > header, #needs, #filters:not([popover])) { position: sticky; left: calc(var(--strip) + var(--edge)); width: var(--room); margin-left: calc(var(--strip) + var(--edge)); margin-right: 0 }
+[data-across] #page > #bar { left: 0; width: var(--view, 100vw); margin: 0 }
+[data-across] #tree { width: max-content; margin-left: calc(var(--strip) + var(--edge)); padding: .2rem calc(var(--edge) + var(--beyond, 0px)) 2.4rem 0 }
 /* Of the free width the lines get their share first (--lines), so that they can be told apart. A card gets the rest, between
    the size it needs (--least) and one that still reads well (--most), and what it leaves goes to the lines as well.
    --air is what is free below the tree, see airy() in app.js. */
-.across { --all: 100cqi; --step: calc((var(--all) - .6rem) / var(--deep, 2) - var(--out)); --out: .8rem; --least: 13rem; --most: 20rem; --lines: .3; --arm: clamp(1.7rem, max(min(var(--step) * var(--lines), var(--step) - var(--least)), var(--step) - var(--most)), 14rem); --wide: clamp(var(--least), var(--step) - var(--arm), var(--most)); display: grid; gap: 1rem; width: max-content }
+.across { --all: var(--room); --step: calc((var(--all) - .6rem) / var(--deep, 2) - var(--out)); --out: .8rem; --least: 13rem; --most: 20rem; --lines: .3; --arm: clamp(1.7rem, max(min(var(--step) * var(--lines), var(--step) - var(--least)), var(--step) - var(--most)), 14rem); --wide: clamp(var(--least), var(--step) - var(--arm), var(--most)); display: grid; gap: 1rem; width: max-content }
 .across > li, .next > li { display: flex; align-items: center; position: relative }
 .across .card { flex: none; width: var(--wide) }
-.across .card:has(.more) { width: max(min(25rem, 100cqi - .6rem), var(--wide)) }
+.across .card:has(.more) { width: max(min(25rem, var(--room) - .6rem), var(--wide)) }
 .across > li:has(> .slim) { margin-top: -.7rem }
 .next { margin-left: calc(var(--out) + var(--arm)); display: grid }
 .next > li { padding: .25rem 0 }
@@ -467,8 +518,8 @@ progress::-moz-progress-bar { background: var(--tone) }
 .across .slim .result { flex-basis: calc(100% + 3.7rem); margin-right: -3.7rem; padding-left: 0 }   /* under the pill, too */
 .across .slim .maker { font-size: .8rem }
 .across .rest .unfold { padding: .35rem .3rem }
-.across:has(> .group) { --all: calc(100cqi - 11.6rem) }
-.across:has(> .me) { --all: calc(100cqi - 5.7rem) }
+.across:has(> .group) { --all: calc(var(--room) - 11.6rem) }
+.across:has(> .me) { --all: calc(var(--room) - 5.7rem) }
 .you { flex: none; width: var(--you, 3.1rem); height: var(--you, 3.1rem); display: grid; place-items: center; border-radius: 50%; border: 1px solid var(--line); background: var(--side); font-size: .85rem; font-weight: 600 }
 .me > .next > li { padding: .5rem 0 }
 /* Without details: small and nearly square. */
@@ -512,19 +563,15 @@ progress::-moz-progress-bar { background: var(--tone) }
   [data-small] .head[aria-expanded=false] .title { hyphens: auto }
   .across[data-small] .head[aria-expanded=false] .role .icon { display: none }
   .across[data-small] .head[aria-expanded=false] .meta:has(.uses) b { display: none }   /* the light and the edge say it */
-  .across:has(> .me) { --all: calc(100cqi - var(--you) - .3rem) }
+  .across:has(> .me) { --all: calc(var(--room) - var(--you) - .3rem) }
   .you { font-size: .72rem }
-  .across:has(> .group) { --all: calc(100cqi - 6rem) }
+  .across:has(> .group) { --all: calc(var(--room) - 6rem) }
   .across .of, .across[data-small]:has(> .group) .of { width: 5.7rem; padding: .4rem }
   .across .of a { flex-wrap: wrap; gap: .3rem }
   .across .of h2 { font-size: .8rem }
 }
 
-@container page (max-width: 30rem) {   /* two full rows */
-  #filters p:empty { display: none }
-  #filters p { flex: 1 0 100% }
-  #filters .seg { flex: 1 0 auto }
-  #filters .seg button { flex: 1; justify-content: center }
+@media (max-width: 47.99rem) {
   .across[data-small] .slim :is(.on, .pill) { display: none }   /* the few words there need the room */
   .across[data-small] .slim .head { padding-right: .4rem }
 }
@@ -551,26 +598,24 @@ progress::-moz-progress-bar { background: var(--tone) }
 @media (max-height: 42rem) {
   .across .head[aria-expanded=false] .now { -webkit-line-clamp: 1; line-clamp: 1 }
 }
-/* An unfolded phone has 760 points for the page, a laptop more than 1100. */
-@container page (min-width: 48rem) { #halves span { display: inline } }
-@container page (max-width: 52.99rem) { [data-guest] #halves span { display: none } }     /* there "Shared until" takes the room */
+/* What there is room for in the row with the name. An unfolded phone has 740 points for it, a laptop more than 1100. */
+@container head (min-width: 45rem) { #halves span { display: inline } }
+@container head (max-width: 50rem) { [data-guest] #halves span { display: none } }     /* there "Shared until" takes the room */
 @container page (min-width: 46rem) {
   [data-half=releases] #releases { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 1.5rem }
   .history h2 { padding-top: 0 }
 }
-/* Below that the row on top has no room for the word "Live". The green dot says it. */
-@media (min-width: 48rem) {
-  @container page (max-width: 66.99rem) {
-    header { gap: .7rem }
+@media (min-width: 41rem) {   /* below that the green dot alone says "Live" */
+  @container head (max-width: 63.99rem) {
     body:not([data-guest]) #fresh.ok { font-size: 0 }
     body:not([data-guest]) #fresh.ok::before { margin: 0 }
   }
-  @container page (max-width: 41.99rem) {
+  @container head (max-width: 39rem) {
     #machines > li:not(.jobs) > span { display: none }
     #machines li[data-lost] > .icon { color: var(--orange) }
   }
 }
-@container page (min-width: 67rem) {
+@container head (min-width: 64rem) {
   #machines > li:not(.jobs) > b { display: inline }
 }
 @media (max-height: 42rem) { header { padding: .35rem 0 } #needs:not(:empty) { margin-bottom: .6rem } #filters { padding: .6rem 0 .5rem } }

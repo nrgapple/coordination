@@ -3,7 +3,7 @@ setTimeout(() => (async () => {
   const q = x => document.querySelector(x), all = x => [...document.querySelectorAll(x)], wait = ms => new Promise(r => setTimeout(r, ms)), out = {}, copied = []
   const go = async x => { q(x).click(); await wait(40) }
   // On top nothing slides under the views
-  const room = () => innerWidth < 768 ? "" : Math.round(q("#machines li").getBoundingClientRect().left - q("#halves").getBoundingClientRect().right)
+  const room = () => innerWidth < 656 ? "" : Math.round(q("#machines li").getBoundingClientRect().left - q("#halves").getBoundingClientRect().right)
   out.room = [room()]; if (!guest) { q("#menu").click(); await wait(400); out.room.push(room()); q("#menu").click(); await wait(400) }
   // Whoever was given a link: one project, nothing of the owner's, and everything else works.
   if (guest) {
@@ -76,7 +76,7 @@ setTimeout(() => (async () => {
   await go('[data-key="soon orchard"]'); out.soon = location.hash
   // The small cards in the list: lower, with everything in one row, and nothing under the number
   location.hash = "orchard"; await wait(40); const high = q("#A5 > .card").offsetHeight; await go('[data-key="view Doing"]')
-  out.tight = [q("#A5 > .card").offsetHeight < high * .6, all("#tree .card:not(.slim) .meta").every(m => m.lastElementChild.getBoundingClientRect().right <= m.closest(".card").querySelector(".pill").getBoundingClientRect().left), all("#tree .card:not(.slim)").every(c => c.querySelector(".title").offsetWidth > 60), CHOSEN.details].join(" "); out.lines.push(lines())
+  out.tight = [q("#A5 > .card").offsetHeight < high * .6, all("#tree .card:not(.slim) .meta").every(m => m.lastElementChild.getBoundingClientRect().right <= m.closest(".card").querySelector(".pill").getBoundingClientRect().left), Math.min(...all("#tree .card:not(.slim) .title").map(t => t.offsetWidth)), CHOSEN.details].join(" "); out.lines.push(lines())
   await go('[data-key="A3"]'); out.tight += ` ${!!q("#A3 .more")}`; await go('[data-key="view Details"]')
   // The tree from left to right, and back. Only the tree may scroll by itself, and only sideways.
   {
@@ -85,7 +85,12 @@ setTimeout(() => (async () => {
     out.ownScroll = inner(); await go('[data-key="across"]')
     const box = x => q(x + " > .card").getBoundingClientRect()
     out.across = [document.body.hasAttribute("data-across"), box("#A3").left > box("#A5").right, box("#A12").left > box("#A3").right, !q("#releases").offsetParent, all(".hop").length, CHOSEN.across, inner().length].join(" "); out.lines.push(lines())
-    const was = !!q("#A3 .more"); await go('[data-key="A3"]'); if (was) await go('[data-key="A3"]'); await wait(500); out.acrossUnfolds = [!!q("#A3 .more"), box("#A3").left > -2 && box("#A3").right < innerWidth + 2, Math.round(box("#A3").left), Math.round(box("#A3").right), q("#tree").scrollLeft, q("#tree").scrollWidth].join(" "); await go('[data-key="A3"]')
+    const was = !!q("#A3 .more"); await go('[data-key="A3"]'); if (was) await go('[data-key="A3"]'); await wait(200); const strip = innerWidth < 656 ? 0 : q("#side").offsetWidth, off = b => Math.round((b.left + b.right - strip - innerWidth) / 2)
+    out.acrossUnfolds = [!!q("#A3 .more"), scrollX === 0 || Math.abs(off(box("#A3"))) < 20, box("#A3").top >= 0].join(" ")     // in the middle of what is seen
+    // The page moves in both directions, and only the tree goes along sideways
+    await go('[data-key="view Details"]'); const at = () => ["header", "#needs", innerWidth < 656 ? "#bar" : "#filters"].map(x => Math.round(q(x).getBoundingClientRect().left)).join(), here = at(), first = box("#A5").left
+    scrollTo(0, 0); await wait(60); const from = [at(), box("#A5").left]; scrollTo(90, 160); await wait(60); out.moves = [scrollX, scrollY, at() === from[0] && at() === here, Math.round(from[1] - box("#A5").left), document.documentElement.scrollWidth > innerWidth].join(" "); scrollTo(0, 0)
+    await go('[data-key="A3"]'); await go('[data-key="A3"]')
     const tall = box("#A5").height; if (!q("#A3 .more")) await go('[data-key="A3"]')
     await go('[data-key="view Title"]'); out.allFold = !q("#tree .more"); await go('[data-key="A3"]'); out.oneUnfolds = !!q("#A3 .more"); await go('[data-key="A3"]')
     out.small = [box("#A5").height < tall * .8, !q("#A5 .now"), q("#A5 .meta").textContent, all("#tree .card").every(c => c.querySelector(".spot, .at")), CHOSEN.details].join(" "); out.lines.push(lines()); out.calm = !q("#tree .strip") && !!q("#A5 .ring")

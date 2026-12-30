@@ -62,6 +62,7 @@ function icon(name) {
     share: "M8 9.500V2M5.300 4.700 8 2l2.700 2.700M5 7H3.500v7h9V7H11",
     dots: "M3.500 8h.01M8 8h.01M12.500 8h.01",
     across: "M1.500 6h4v4h-4zM5.500 8h5M8 8V3.500h2.500M8 8v4.500h2.500M10.500 2h4v3h-4zM10.500 6.500h4v3h-4zM10.500 11h4v3h-4z",
+    look: "M2 4.500h6.500M12.500 4.500H14M2 11.500h1.500M7.500 11.500H14M10.500 2.500v4M5.500 9.500v4",
     all: "M3 3h4v4H3zM9 3h4v4H9zM3 9h4v4H3zM9 9h4v4H9z",
   }
   return svg("svg", { viewBox: "0 0 16 16", "aria-hidden": "true", class: `icon i-${name}` }, svg("path", { d: paths[name] || paths.laptop }))
@@ -114,7 +115,8 @@ function outline() {
   put($("name"), bone(40))
   put($("projects"), [75, 60, 75, 40].map(n => h("a", null, h("i", { class: "tile bone" }), h("span", { class: "name" }, bone(n)))))
   put($("machines"), [1, 2, 3].map(() => h("li", null, h("b", null, bone(75)), h("span", null, bone(60)))))
-  put($("filters"), bone(40))
+  put($("filters"), wide.matches && bone(40))
+  put($("boxes"), !wide.matches && bone(90))
   put($("wood"), h("ul", { class: flat ? "across" : "roots", "data-small": !show.details }, h("li", null, card(), team)))
   airy(); wires()
   put($("releases"), h("div", { class: "current" }, h("article", { class: "release" }, [40, 90, 75, 90, 60, 90].map(n => bone(n)))))
@@ -147,9 +149,7 @@ const pill = (label, text, key) => h("button", { class: "pill", "data-key": `cop
 function fold(key, draw) {
   opened.has(key) ? opened.delete(key) : opened.add(key)
   draw()
-  // On a narrow screen a card that unfolds may reach out of the tree.
-  const card = across() && opened.has(key) && $(key)?.firstElementChild.getBoundingClientRect(), tree = $("tree").getBoundingClientRect()
-  if (card && card.right > tree.right) $("tree").scrollBy({ left: Math.min(card.right - tree.right + 6, card.left - tree.left), behavior: calm() })
+  if (across() && opened.has(key) && /^A\d+$/.test(key)) centre($(key).firstElementChild)
 }
 
 // ---- what happened. Asked for only when somebody unfolds it, and again when something is new.
@@ -229,6 +229,9 @@ function circle(a) {
 }
 // Who changes the same files as this one.
 const clashes = a => state.machines.flatMap(m => m.clashes || []).filter(c => c.who.includes(a.id)).map(c => ({ ...c, with: byId.get(c.who.find(id => id !== a.id)) })).filter(c => c.with)
+// They hear of it in the answer to whatever they say next. Nobody has to tell them.
+const hears = (a, b) => (([yes, no]) => guest ? "" : !no.length ? "Both know." : `${yes.map(x => `A${x} knows, `).join("")}${yes.length ? `A${no[0]} hears it` : "Both hear it"} with ${yes.length ? "its" : "their"} next report.`)(
+  [[a, b], [b, a]].reduce(([yes, no], [x, y]) => x.told?.includes(y.n) ? [[...yes, x.n], no] : [yes, [...no, x.n]], [[], []]))
 const files = (list, most = 3) => list.slice(0, most).map(f => f.split("/").slice(-2).join("/")).join(", ") + (list.length > most ? ` and ${list.length - most} more` : "")
 
 const look = a => a.flag === "blocked" ? "blocked" : a.state === "working" && gone(machine(a.machine)) ? a.flag === "done" ? "done" : "lost"
@@ -251,7 +254,9 @@ function jump(n) {
   opened.add(`A${n}`)
   settle()
   const card = $(`A${n}`)
-  card?.scrollIntoView({ block: "center", inline: "center", behavior: calm() })
+  for (const open of document.querySelectorAll(":popover-open")) open.hidePopover()
+  if (card && across()) centre(card.firstElementChild)
+  else card?.scrollIntoView({ block: "center", behavior: calm() })
   card?.firstChild.classList.add("found")
 }
 const who = n => h("button", { class: "who", "data-key": `who ${n}`, title: state.agents.find(a => a.n === n)?.title, onclick: () => jump(n) }, `A${n}`)
@@ -317,7 +322,7 @@ function more(a) {
       parent ? ["Sent by ", who(parent.n), " ", parent.title] : a.opener ? [guest ? "Opened by " : "Opened for you by ", byId.has(a.opener) ? who(byId.get(a.opener).n) : "another chat"] : guest ? "Started by the owner" : "Started by you", `, ${day(a.started).toLowerCase()} at ${clock(a.started)}`,
       a.said ? [". Last word ", since(a.said, "", " ago")] : "", "."),
     waits(a) && h("p", { class: "facts" }, through(waits(a)) ? "Waited for " : "Waits for ", who(a.waits), ` ${waits(a).title}`, through(waits(a)) && ", which has finished", "."),
-    clashes(a).map(c => h("p", { class: "facts" }, who(c.with.n), c.sure.length ? [" changes the same, and git cannot combine it: ", h("b", null, files(c.sure, 9)), ". "] : " ",
+    clashes(a).map(c => h("p", { class: "facts" }, who(c.with.n), c.sure.length ? [" changes the same, and git cannot combine it: ", h("b", null, files(c.sure, 9)), `. ${hears(a, c.with)} `] : " ",
       ...(rest => rest.length ? [`${c.sure.length ? "Both also change" : "also changes"} ${files(rest, 9)}, which git can combine.`] : [])(c.files.filter(f => !c.sure.includes(f))))),
     a.issues.length > 0 && h("p", { class: "facts" }, "Issues ", issues(a)),
     (state.branches || []).filter(b => b.agent === a.n && b.ahead).map(b => h("p", { class: "facts" }, h("b", null, count(b.ahead, "commit")), ` in no release yet: ${b.title || plainly(b)}.`)),
@@ -451,11 +456,22 @@ function airy() {
   const free = innerHeight - 40 - tree.getBoundingClientRect().bottom - scrollY
   tree.style.setProperty("--air", `${Math.max(0, Math.min(18, free / ends / 2)).toFixed(1)}px`)
 }
+// In that tree the whole page moves, in both directions. A card is brought into the middle of what is seen of it, also the last one
+// on the right, where the page then goes on for a while (--beyond). One that is too big begins at the edge.
+function centre(card) {
+  const root = document.documentElement, tree = $("tree")
+  tree.style.setProperty("--beyond", "0px")
+  const c = card.getBoundingClientRect(), left = tree.getBoundingClientRect().left + scrollX - 8, above = wide.matches ? 8 : $("bar").offsetHeight + 8
+  const go = (at, size, from, all) => at - from - Math.max(0, (all - from - size) / 2)
+  const x = Math.max(0, scrollX + go(c.left, c.width, left, root.clientWidth)), y = scrollY + go(c.top, c.height, above, innerHeight)
+  tree.style.setProperty("--beyond", `${Math.max(0, Math.ceil(x + root.clientWidth - root.scrollWidth))}px`)
+  scrollTo({ left: x, top: y, behavior: calm() })
+}
 const LINE = { working: "go", blocked: "stop", lost: "lost" }
 function wires() {
   const box = $("wires").getBoundingClientRect(), flat = document.body.hasAttribute("data-across"), lines = { idle: [], lost: [], go: [], stop: [] }
   if (!$("wood").offsetParent) return
-  const half = card => wide.matches ? card.height / 2 : Math.min(card.height / 2, 44)   // on a phone the head of a card that is unfolded
+  const half = card => roomy.matches ? card.height / 2 : Math.min(card.height / 2, 44)   // on a phone the head of a card that is unfolded
   for (const li of $("wood").querySelectorAll(":is(.next, .team) > li")) {
     const one = li.firstElementChild, from = li.parentElement.parentElement.firstElementChild.getBoundingClientRect(), to = one.getBoundingClientRect()
     const looks = (one.dataset.look ? [one] : [...li.querySelectorAll(":scope > .team > li > .card")]).map(c => LINE[c.dataset.look])
@@ -480,7 +496,7 @@ function wires() {
 }
 
 // Side by side as far as there is room, each one onto the shortest column.
-const room = () => Math.max(1, Math.min(show.details ? 3 : 4, Math.floor(($("tree").clientWidth + 20) / (show.details ? 380 : 310))))
+const room = () => Math.max(1, Math.min(show.details ? 3 : 4, Math.floor(($("tree").clientWidth + 20) / (show.details ? 380 : 330))))
 let columns = 1
 function spread(list) {
   columns = room()
@@ -508,15 +524,15 @@ function listing(p, list) {
 // "sleeves for parks" and "cameras for parks" are one line: parks, sleeves, cameras.
 const jobs = list => [...Map.groupBy(list, j => j.split(" for ")[1] || "")].map(([who, js]) => h("span", null, who && h("b", null, who, " "), js.map(j => j.split(" for ")[0]).join(", ")))
 
-function computer(m, list) {
+function computer(m, list, little = wide.matches) {
   const here = list.filter(a => a.machine === m.id && ["working", "lost"].includes(look(a))).length
   const guest = list.find(a => a.uses === m.id && a.machine !== m.id && look(a) === "working")
   const other = state.agents.some(a => a.machine === m.id && a.state === "working")
   const lost = gone(m)
   const does = !m.seen ? "Not connected" : lost ? here ? since(m.seen, "Lost ") : "Quiet" : here ? `${here} working` : guest ? ["Runs for ", who(guest.n)] : other ? "Busy elsewhere" : m.jobs.length ? count(m.jobs.length, "job") : "Quiet"
   const load = !lost && m.load != null && Math.min(100, Math.round(m.load * 100))
-  if (wide.matches) return h("li", { title: `${m.name}: ${here ? `${here} working` : m.seen ? "quiet" : "not connected"}${load !== false ? `, ${load}% load` : ""}`,
-    "data-live": Boolean(!lost && (here || guest || m.jobs.length)) && "", "data-lost": Boolean(lost && here) && "" }, icon(m.kind), h("b", null, m.name), lost && here ? does : here || (guest || m.jobs.length) && !lost ? h("span", null, here || "busy") : null)
+  if (little) return h(wide.matches ? "li" : "span", { title: `${m.name}: ${here ? `${here} working` : m.seen ? "quiet" : "not connected"}${load !== false ? `, ${load}% load` : ""}`,
+    "data-live": Boolean(!lost && (here || guest || m.jobs.length)) && "", "data-lost": Boolean(lost && here) && "" }, icon(m.kind), h("b", null, m.name), lost && here ? does : here || (guest || m.jobs.length) && !lost ? h("span", { "data-n": Boolean(here) && "" }, here || "busy") : null)
   return h("li", { "data-live": Boolean(!lost && (here || guest || m.jobs.length)) && "", "data-lost": Boolean(lost && here) && "" }, icon(m.kind), h("b", null, m.name), h("span", null, does),
     load !== false && h("progress", { max: 100, value: load, "aria-label": `${load}% load`, title: `${load}% load` }))
 }
@@ -535,6 +551,7 @@ function view(doing, details) {
 }
 function turn() {
   const on = !across()
+  $("tree").style.setProperty("--beyond", "0px")
   if (on) half = "agents"
   if (on && !wide.matches && kept.get("details") == null) show.details = false   // more of the tree fits like that
   choose("across", on)
@@ -547,13 +564,18 @@ function drawAgents() {
   put($("machines"), state.machines.map(m => computer(m, list)), !wide.matches && does.map(d => h("li", { class: "jobs" }, d)))
   const busy = list.filter(a => look(a) === "working").length, flat = across()
   document.body.toggleAttribute("data-across", flat); tight()
-  put($("filters"), wide.matches && does.length ? h("p", { class: "jobs" }, does) : h("p", null, state.releases.some(r => r.project === pick) ? "" : busy ? `${busy} working` : "Nobody is working"),   // else the tab says it
+  // On a phone the computers and what the page shows come up from below, so that the agents begin right under the name.
+  const turner = h("button", { id: "turn", "aria-pressed": String(flat), "data-key": "across", "aria-label": "Tree from left to right", title: flat ? "Back to the list" : "Tree from left to right", onclick: turn }, icon("across"))
+  const says = !state.releases.some(r => r.project === pick) && h("p", null, busy ? `${busy} working` : "Nobody is working")   // else the tab says it
+  put($("boxes"), wide.matches ? "" : state.machines.map(m => computer(m, list, true)))
+  put($("tools"), !wide.matches && [says, turner, h("button", { id: "look", popovertarget: "filters", "data-key": "look", "aria-label": "What the page shows", title: "What the page shows" }, icon("look"))])
+  put($("filters"), wide.matches && (does.length ? h("p", { class: "jobs" }, does) : says || h("p")),
     h("button", { "aria-pressed": String(show.subagents), "data-key": "show subagents", onclick: () => choose("subagents", !show.subagents) }, icon(show.subagents ? "on" : "off"), "Subagents"),
     h("div", { class: "seg", role: "group", "aria-label": "Show finished agents" }, h("span", null, "Finished"),
       HOURS.map(([n, label]) => h("button", { "aria-pressed": String(show.finished === n), "data-key": `finished ${n}`, onclick: () => choose("finished", n) }, label))),
-    h("div", { class: "seg", role: "group", "aria-label": "What stands on a card" },
+    h("div", { class: "seg", role: "group", "aria-label": "What stands on a card" }, !wide.matches && h("span", null, "Cards"),
       VIEWS.map(([label, doing, details]) => h("button", { "aria-pressed": String(show.details ? details : !details && doing === show.doing), "data-key": `view ${label}`, onclick: () => view(doing, details) }, label))),
-    h("button", { id: "turn", "aria-pressed": String(flat), "data-key": "across", "aria-label": "Tree from left to right", title: flat ? "Back to the list" : "Tree from left to right", onclick: turn }, icon("across")))
+    wide.matches && turner)
   const groups = [...state.projects, OTHER].map(p => [p, roots(list.filter(a => (a.project || "") === p.key))]).filter(([, r]) => r.length).sort((a, b) => b[1].some(awake) - a[1].some(awake))
   put($("wood"), !groups.length ? h("p", { class: "empty" }, list.length ? "Everybody has finished." : "Nothing happened here in the last day.")
     : flat ? (columns = room(), wood(pick ? you(stem(...groups[0])) : groups.map(([p, r]) => group(p, r))))
@@ -562,7 +584,7 @@ function drawAgents() {
   const open = opened.has("everything")
   put($("everything"), h("button", { class: "unfold", "aria-expanded": String(open), "data-key": "everything", onclick: () => fold("everything", drawAgents) }, icon("log"), pick ? "Everything that happened here" : "Everything that happened"),
     open && timeline(pick, "", true))
-  $("busy").textContent = busy ? `${busy} working` : "quiet"
+  $("busy").textContent = !wide.matches ? busy || "" : busy ? `${busy} working` : "quiet"
 }
 
 // ---- releases
@@ -781,7 +803,7 @@ function drawNeeds() {
     stuck.map(a => h("button", { "data-key": `needs ${a.n}`, onclick: () => jump(a.n) }, h("b", null, `A${a.n} is stuck`, from(a.project)), h("span", null, a.now || a.title))),
     round.map(c => h("button", { "data-key": `round ${c[0].n}`, onclick: () => jump(c[0].n) }, h("b", null, `${c.map(a => `A${a.n}`).join(" and ")} wait for each other`, from(c[0].project)), h("span", null, c.map(a => a.now).filter(Boolean).join(" · ")))),
     same.map(([c, a, b]) => h("button", { class: "warn", "data-key": `same ${a.n} ${b.n}`, onclick: () => jump(a.n) },
-      h("b", null, `A${Math.min(a.n, b.n)} and A${Math.max(a.n, b.n)} change the same ${c.sure.length === 1 ? "file" : `${c.sure.length} files`}`, from(a.project)), h("span", null, `Git cannot combine ${files(c.sure)}`))),
+      h("b", null, `A${Math.min(a.n, b.n)} and A${Math.max(a.n, b.n)} change ${c.sure.length === 1 ? "the same file" : `the same ${c.sure.length} files`}`, from(a.project)), h("span", null, `Git cannot combine ${files(c.sure)}. ${hears(a, b)}`))),
     bad.map(r => h("a", { href: `#${r.project}/releases` }, h("b", null, `v${r.version} failed its checks`, from(r.project)), h("span", null, r.note || "Open it for what went into it"))))
 }
 
@@ -844,46 +866,51 @@ function settle() {   // after pick or half changed
   if (state) draw()
 }
 
-// From here on the panel stands beside the page. Where that takes much of the width it begins as a strip of pictures.
-const wide = matchMedia("(min-width: 48rem)")
+// From here on one row takes the name, the views and the computers, and the panel stands beside the page: as a strip of pictures,
+// and with the names from the second width on. Before that it opens over the page.
+const wide = matchMedia("(min-width: 41rem)"), roomy = matchMedia("(min-width: 48rem)")
 function side(open, chosen) {
   document.body.dataset.side = open ? "open" : "shut"
   $("menu").setAttribute("aria-expanded", String(open))
-  if (chosen && wide.matches) kept.set("side", open ? "open" : "shut")
-  if (chosen && open && !wide.matches) $("projects").querySelector("[aria-current]")?.focus()
+  if (chosen && roomy.matches) kept.set("side", open ? "open" : "shut")
+  if (chosen && open && !roomy.matches) $("projects").querySelector("[aria-current]")?.focus()
 }
 // Where there is room, the two views and the computers stand in the line with the name.
 function arrange() {
+  for (const sheet of [$("machines"), $("filters")]) wide.matches ? sheet.removeAttribute("popover") : sheet.setAttribute("popover", "auto")
   if (wide.matches) $("name").after($("halves"), $("machines"))
-  else { document.querySelector("main").before($("halves")); $("agents").prepend($("machines")) }
+  else { $("bar").prepend($("halves")); $("agents").prepend($("machines")) }
 }
-const rest = () => side(wide.matches && (kept.get("side") ?? (innerWidth < 1200 ? "shut" : "open")) === "open")
+const measure = () => document.body.style.setProperty("--view", `${document.documentElement.clientWidth}px`)
+const rest = () => side(roomy.matches && (kept.get("side") ?? (innerWidth < 1200 ? "shut" : "open")) === "open")
 
 $("menu").append(icon("panel"))
 $("dots")?.append(icon("dots"))
 $("share")?.append(icon("share"))
 $("menu").addEventListener("click", () => side(document.body.dataset.side !== "open", true))
 $("veil").addEventListener("click", () => side(false))
-$("projects").addEventListener("click", e => { if (e.target.closest("a") && !wide.matches) side(false) })
+$("projects").addEventListener("click", e => { if (e.target.closest("a") && !roomy.matches) side(false) })
 addEventListener("keydown", e => {
-  if (e.key === "Escape" && !wide.matches && document.body.dataset.side === "open") { side(false); $("menu").focus() }
+  if (e.key === "Escape" && !roomy.matches && document.body.dataset.side === "open") { side(false); $("menu").focus() }
 })
-wide.addEventListener("change", () => { arrange(); rest(); if (state) draw() })
+for (const width of [wide, roomy]) width.addEventListener("change", () => { arrange(); rest(); if (state) draw() })
 addEventListener("hashchange", () => {
   const before = pick
   read(); settle()
-  if (pick !== before) { scrollTo(0, 0); $("tree").scrollTo(0, 0) }
-  else if (wide.matches) scrollTo(0, 0)
+  if (pick !== before) scrollTo(0, 0)
+  else if (wide.matches || across()) scrollTo(0, 0)
   else {   // begin the other half at its top, under the tabs
-    const top = $("halves").previousElementSibling.getBoundingClientRect().bottom + scrollY
+    const top = $("bar").previousElementSibling.getBoundingClientRect().bottom + scrollY
     if (scrollY > top) scrollTo(0, top)
   }
 })
 document.addEventListener("visibilitychange", () => { if (!document.hidden) look_up() })
-new ResizeObserver(() => { if (state && room() !== columns) drawAgents() }).observe($("tree"))
+new ResizeObserver(() => { if (state && !across() && room() !== columns) drawAgents() }).observe($("tree"))
 new ResizeObserver(wires).observe($("wood"))
+new ResizeObserver(measure).observe(document.documentElement)
 addEventListener("resize", airy)
 setInterval(tick, 1000)
+measure()
 arrange()
 rest()
 read()

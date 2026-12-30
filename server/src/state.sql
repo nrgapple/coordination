@@ -17,7 +17,7 @@ select jsonb_build_object(
       'issues', to_jsonb(issues), 'began', extract(epoch from began)::bigint, 'started', extract(epoch from started)::bigint,
       'changed', extract(epoch from changed)::bigint, 'said', extract(epoch from said)::bigint,
       'closed', extract(epoch from closed)::bigint, 'how', how,
-      'steps', steps, 'memory', round(memory::numeric, 2), 'opener', opener, 'did', did, 'icon', icon)) order by n) from shown s), '[]'),
+      'steps', steps, 'memory', round(memory::numeric, 2), 'opener', opener, 'did', did, 'icon', icon, 'told', to_jsonb(nullif(told, '{}')))) order by n) from shown s), '[]'),
   -- The same branch on two computers is one: the one somebody works on, or the longer one.
   'branches', coalesce((select jsonb_agg(b order by b -> 'last' desc) from (
       select distinct on (p.key, b ->> 'name') jsonb_strip_nulls(b - 'who' || jsonb_build_object('project', p.key, 'agent', a.n,

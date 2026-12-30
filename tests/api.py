@@ -340,6 +340,7 @@ try:
     is_([m['clashes'] for m in state()['machines'] if m['id'] == 'mini'], [[dict(who=['one', 'two'], files=['src/fence.rs', 'src/gate.rs'], sure=['src/fence.rs'])]])
     is_([[e['text'] for e in log(thing=f'A{a}') if 'the same as' in e['text']] for a in (one, other)], [[f'Changes the same as A{b}, and git cannot combine it: src/fence.rs'] for b in (other, one)])
     is_(tool('now', agent='two', text='Hinges')[0].split('. You have no icon')[0], f'ok, you are A{other}. A{one} changes the same, git cannot combine it: src/fence.rs')
+    is_([a.get('told') for a in two(clashes=[dict(who=['one', 'two'], files=['src/fence.rs', 'src/gate.rs'], sure=['src/fence.rs'])])], [None, [one]])
     two()
     is_(tool('now', agent='two', text='Hinges')[0], f'ok, you are A{other}')
     # Whoever says the same again with a little new hears so. What it did is told in full at the end, that is no repetition.

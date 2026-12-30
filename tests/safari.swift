@@ -5,22 +5,34 @@ let script = """
 const out = [], wait = async () => { for (let i = 0; i < 5; i++) { document.body.offsetHeight; await new Promise(r => { const c = new MessageChannel(); c.port1.onmessage = r; c.port2.postMessage(0) }) } }
 Object.defineProperty(document, "hidden", { value: false })
 await look_up()
+// The card furthest down. One above what is seen would move the page by as much as it grows, which is no mistake.
+const last = () => state.agents.find(a => a.n === +[...document.querySelectorAll("#tree li[id^=A]")].at(-1).id.slice(1))
 for (const where of ["#orchard", "#orchard/releases", "#all"]) {
   location.hash = where; await new Promise(r => setTimeout(r, 50))
   for (const y of [200, 500]) {
     scrollTo(0, y); await wait()
     const from = scrollY
-    for (let i = 0; i < 4; i++) { state.agents[0].now = "Something new " + i; state.agents[0].state = i % 2 ? "idle" : "working"; draw(); await wait() }
+    for (let i = 0; i < 4; i++) { const a = last(); a.now = "Something new " + i; a.state = i % 2 ? "idle" : "working"; draw(); await wait() }
     if (from < 50 || Math.abs(scrollY - from) > 1) out.push(`${where} went from ${from} to ${scrollY}`)
   }
 }
+// The tree from left to right moves the page in both directions, and what is above it stays at the left.
+location.hash = "#orchard"; await new Promise(r => setTimeout(r, 50)); document.querySelector("#turn").click(); await wait()
+if (document.documentElement.scrollWidth > innerWidth) {
+  const left = () => Math.round(document.querySelector("header").getBoundingClientRect().left), was = left()
+  scrollTo(25, 150); await wait()
+  if (scrollX !== 25 || scrollY !== 150) out.push(`the tree moved to ${scrollX}, ${scrollY}`)
+  for (let i = 0; i < 4; i++) { const a = last(); a.now = "Something new " + i; a.state = i % 2 ? "idle" : "working"; draw(); await wait() }
+  if (scrollX !== 25 || scrollY !== 150) out.push(`the tree went to ${scrollX}, ${scrollY}`)
+  if (left() !== was) out.push(`the name went from ${was} to ${left()}`)
+} else if (innerWidth < 500) out.push("the tree is not wider than the phone")
 return out.join(", ")
 """
 
 NSApplication.shared.setActivationPolicy(.prohibited)
 _ = Task { @MainActor in
     var failed = false
-    for (width, height) in [(390, 600), (858, 578)] {
+    for (width, height) in [(390, 600), (667, 700), (858, 578)] {
         let view = WKWebView(frame: NSRect(x: 0, y: 0, width: width, height: height))
         let window = NSWindow(contentRect: view.frame, styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
