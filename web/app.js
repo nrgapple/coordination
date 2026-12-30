@@ -234,11 +234,15 @@ function more(a) {
       h("button", { "data-key": `id ${a.n}`, onclick: () => copy(a.id, "the thread ID") }, icon("copy"), "Thread ID")))
 }
 
+const at = id => h("span", { class: "at", title: place(id) }, icon(machine(id)?.kind), place(id))
+// In the tree from left to right every agent shows its computer, there without the name.
+const spot = (id, state) => h("span", { class: "spot", role: "img", "aria-label": `${state ? state + " " : ""}on ${place(id)}`, title: place(id) }, icon(machine(id)?.kind))
+
 // Whoever has finished is one line.
 const how = a => a.how ? { deleted: "Deleted", archived: "Archived" }[a.how] : { failed: "Failed", stopped: "Stopped", lost: "Not heard from" }[look(a)]
 const slim = (a, key) => h("div", { class: "card slim", "data-look": look(a) },
   h("button", { class: "head", "aria-expanded": "false", "data-key": key, title: a.title, onclick: () => fold(key, drawAgents) },
-    h("i", { class: "dot", role: "img", "aria-label": STATE[look(a)] }), h("span", { class: "title" }, a.title || "New thread"), how(a) && h("b", null, how(a)), since(ended(a), "", " ago")),
+    across() ? spot(a.machine, STATE[look(a)]) : h("i", { class: "dot", role: "img", "aria-label": STATE[look(a)] }), h("span", { class: "title" }, a.title || "New thread"), how(a) && h("b", null, how(a)), since(ended(a), "", " ago")),
   pill(key, () => link(a)))
 
 // Only what it is about and how it stands, for the tree without details.
@@ -246,10 +250,8 @@ const small = (a, key, s) => h("div", { class: "card", "data-look": s, "data-lea
   h("button", { class: "head", "aria-expanded": "false", "data-key": key, title: a.now || a.title, onclick: () => fold(key, drawAgents) },
     a.leads && h("span", { class: "role" }, icon("pick"), h("span", null, a.leads)),
     h("span", { class: "title" }, h("span", null, a.title || "New thread")),
-    h("span", { class: "meta" }, h("i", { class: "dot", "aria-hidden": "true" }), h("b", null, s === "lost" ? "Lost" : how(a) || STATE[s].split(" for ")[0]))),
+    h("span", { class: "meta" }, h("i", { class: "dot", "aria-hidden": "true" }), h("b", null, s === "lost" ? "Lost" : how(a) || STATE[s].split(" for ")[0]), spot(a.machine), a.uses && a.uses !== a.machine && h("span", { class: "uses" }, spot(a.uses)))),
   pill(key, () => link(a)))
-
-const at = id => h("span", { class: "at", title: place(id) }, icon(machine(id)?.kind), place(id))
 
 function card(a, root) {
   const key = `A${a.n}`, open = opened.has(key), s = look(a), busy = a.state === "working"
@@ -258,7 +260,7 @@ function card(a, root) {
   const team = kids.get(a.id) || [], up = team.filter(k => look(k) === "working").length
   const flat = across() && !open   // there only what fits on one line
   const meta = [
-    root && at(a.machine),
+    (root || across()) && at(a.machine),
     s !== "working" && h("b", null, how(a) || (flat && s === "waiting" ? "Waiting" : STATE[s])),
     busy ? since(a.began || a.changed) : !(flat && s === "waiting") && since(ended(a), "", " ago"),
     !flat && model(a.model),

@@ -47,7 +47,7 @@ setTimeout(async () => {
     const was = !!q("#A3 .more"); await go('[data-key="A3"]'); out.acrossUnfolds = !!q("#A3 .more") !== was; await go('[data-key="A3"]')
     const wide = box("#A5").width; if (!q("#A3 .more")) await go('[data-key="A3"]')
     await go('[data-key="details"]'); out.allFold = !q("#tree .more"); await go('[data-key="A3"]'); out.oneUnfolds = !!q("#A3 .more"); await go('[data-key="A3"]')
-    out.small = [box("#A5").width < wide * .8, !q("#A5 .now"), q("#A5 .meta").textContent, CHOSEN.details].join(" "); await go('[data-key="details"]')
+    out.small = [box("#A5").width < wide * .8, !q("#A5 .now"), q("#A5 .meta").textContent, all("#tree .card").every(c => c.querySelector(".spot, .at")), CHOSEN.details].join(" "); await go('[data-key="details"]')
     location.hash = "all"; await wait(40); out.acrossAll = all(".across > .group").length
     location.hash = "orchard"; await wait(40); await go('[data-key="across"]'); out.back = !document.body.hasAttribute("data-across") && !!q("#agents").offsetParent
   }

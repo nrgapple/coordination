@@ -367,6 +367,9 @@ progress::-moz-progress-bar { background: var(--tone) }
 .across .meta .uses { gap: .3rem }
 .across .meta .at { font-size: 0 }
 .across .meta .icon { margin: 0; font-size: .95rem }
+.slim .spot { display: grid; font-size: .9rem }
+.slim[data-look=failed] .spot { color: var(--stop) }
+.slim[data-look=lost] .spot { color: var(--orange) }
 .across .card > .pill { inset: auto .4rem .4rem auto }
 .across .card:has(.more) > .pill { inset: .4rem .4rem auto auto }
 .across .card:has(.more) :is(.role, .title) { padding-right: 4.5rem }
@@ -384,6 +387,8 @@ progress::-moz-progress-bar { background: var(--tone) }
 [data-small] .card:not(.slim, :has(.more)) .role span::first-letter { text-transform: uppercase }
 [data-small] .card:not(.slim, :has(.more)) .meta { grid-row: 3; flex-wrap: nowrap; padding: 0 2.6rem 0 0; min-height: 1.2rem; gap: .35rem; font-size: .72rem }
 [data-small] .meta .dot { margin: 0; width: .5rem; height: .5rem }
+[data-small] .meta .icon { font-size: .85rem }
+[data-small] .meta .uses { color: var(--blue) }
 [data-small] [data-look=working] > .head .meta b { color: var(--go) }
 [data-small] .card:not(:has(.more)) > .pill { padding: .2rem .35rem; font-size: .72rem; inset: auto .3rem .3rem auto }
 [data-small] .card:not(:has(.more)) > .pill .icon { display: none }
