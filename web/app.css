@@ -357,14 +357,13 @@ progress::-moz-progress-bar { background: var(--tone) }
 .tally { display: flex; justify-content: space-between; gap: 1rem }
 .note { font-size: .875rem; white-space: pre-line }
 .release .empty { padding: 0 }
-/* Pieces of work: one row each, and what is ready in one line. The circle says how it stands, and is where it is picked. */
+/* Pieces of work: one row each, with room for what it says. The circle says how it stands, and is where it is picked. */
 .items { display: grid; grid-template-columns: minmax(0, 1fr); font-size: .875rem; line-height: 1.35 }
 .items li { position: relative; display: grid; grid-template-columns: 1.4rem minmax(0, 1fr) auto; column-gap: .1rem; min-height: 2.15rem; margin: 0 -.45rem; padding: 0 .45rem; border-top: 1px solid var(--line); cursor: pointer; -webkit-tap-highlight-color: transparent }
 .items li:active { background: var(--panel) }
 .items [data-picked] { background: var(--lead-tint) }
 .what { min-width: 0; padding: .42rem 0 .45rem }
-.what p { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2 }
-.items li:is([data-state=ready], [data-state=merged], [data-state=live]):not([data-picked]) .what p { display: block; white-space: nowrap; text-overflow: ellipsis }
+.what p { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3 }
 .items [data-picked] .what p { display: block }
 .what .facts { font-size: .78rem; color: var(--muted) }
 .what .late { font-weight: 600; color: var(--orange) }

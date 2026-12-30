@@ -130,7 +130,7 @@ setTimeout(() => (async () => {
   await step('[data-key="pick stalled"]'); await step('[data-key="piece #60"] .what'); await step('.apart [data-key="piece #31"] .mark'); q('[data-key="piece #60"] a').addEventListener("click", e => e.preventDefault()); await step('[data-key="piece #60"] a')
   await go('[data-key="copy picked"]'); out.picks.push(q("#toast").textContent); await step('[data-key="ask picked"]'); await wait(40); out.picks.push(bar(), banner(), here().join(" / "))
   await wait(650); await step('[data-key="undo 7 picked"]'); await wait(40); await step('[data-key="pick #31"]'); await step('[data-key="unpick"]')
-  out.lines1 = all(".items [data-state=merged], .items [data-state=ready], .items [data-state=live]").every(e => e.offsetHeight <= 38); out.nudged = NUDGED; location.hash = "orchard"; await wait(40)
+  out.cut = all(".items .what p").filter(e => e.offsetParent && e.scrollHeight > e.clientHeight + 1 || e.scrollWidth > e.clientWidth + 1).map(e => e.textContent); out.nudged = NUDGED; location.hash = "orchard"; await wait(40)
   // Whoever has heard of a shared file needs no reader, only the sign stays.
   const clash = FIXTURE.machines[0].clashes[0], warn = () => (q("#needs .warn")?.textContent || "none") + " " + all(".clash").length
   out.knows = [warn()]; for (const told of [[3], [3, 5], [8]]) { clash.told = told; await look_up(); out.knows.push(warn()) }
