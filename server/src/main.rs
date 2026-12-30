@@ -1,6 +1,7 @@
 //! The coordination page: who works on what in every project, and what goes into each release.
 //! Two listeners on loopback. `PUBLIC` is what the web server passes on.
 //! `GATE` is reached only through a sign-in proxy (OAuth2 Proxy), which vouches for the owner.
+mod guest;
 mod log;
 mod mcp;
 mod store;
@@ -8,7 +9,7 @@ mod store;
 use axum::{
     Json, Router,
     body::Bytes,
-    extract::{DefaultBodyLimit, Query, State},
+    extract::{DefaultBodyLimit, Path, Query, State},
     http::{HeaderMap, HeaderValue, StatusCode, header},
     response::{Html, IntoResponse, Redirect, Response},
     routing::{get, post},
@@ -19,6 +20,7 @@ use store::Store;
 
 const COOKIE: &str = "__Host-coordination";
 const SESSION: f64 = 30. * 86400.;
+const SHARE: f64 = 86400.;
 
 pub struct App {
     pub store: Store,
@@ -26,6 +28,7 @@ pub struct App {
     site: String,
     gate: String,
     page: String,
+    guest: String,
 }
 type Shared = State<Arc<App>>;
 pub type Fault = Box<dyn std::error::Error + Send + Sync>;
@@ -122,6 +125,56 @@ async fn leave(State(app): Shared, headers: HeaderMap) -> Result<Response, Down>
     Ok(([(header::SET_COOKIE, clear)], Html("<!doctype html><meta name=viewport content='width=device-width'><meta name=color-scheme content='dark'><body style='font:1.1rem system-ui;padding:3rem 1.5rem'>Signed out. <a href='/'>Sign in again</a>")).into_response())
 }
 
+/// Makes a link to one project for somebody else. A page of another site cannot ask for it: the cookie is Lax and the body is JSON.
+async fn share(State(app): Shared, headers: HeaderMap, Json(body): Json<Value>) -> Result<Response, Down> {
+    if !signed_in(&app, &headers).await? {
+        return Ok(StatusCode::UNAUTHORIZED.into_response());
+    }
+    let token = &secret()[..40];
+    if !app.store.share(body["project"].as_str().unwrap_or(""), token, SHARE).await? {
+        return Ok(StatusCode::NOT_FOUND.into_response());
+    }
+    Ok(([(header::CACHE_CONTROL, "no-store")], Json(json!({"path": format!("/s/{token}")}))).into_response())
+}
+
+/// Ends every link to a project.
+async fn unshare(State(app): Shared, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> Result<Response, Down> {
+    if !signed_in(&app, &headers).await? {
+        return Ok(StatusCode::UNAUTHORIZED.into_response());
+    }
+    app.store.unshare(q.get("project").map_or("", |p| p)).await?;
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+/// The same page for whoever has a link. The three below take nothing but the link, and all they can do is read.
+async fn guest_page(State(app): Shared, Path(token): Path<String>) -> Result<Response, Down> {
+    if app.store.shared(&token).await?.is_none() {
+        return Ok((StatusCode::GONE, [(header::CACHE_CONTROL, "no-store")], Html(ENDED)).into_response());
+    }
+    Ok(([(header::CACHE_CONTROL, "no-store")], Html(app.guest.clone())).into_response())
+}
+
+async fn guest_state(State(app): Shared, Path(token): Path<String>, headers: HeaderMap) -> Result<Response, Down> {
+    let Some((project, until)) = app.store.shared(&token).await? else {
+        return Ok(StatusCode::UNAUTHORIZED.into_response());
+    };
+    let tag = app.store.tag();
+    if headers.get(header::IF_NONE_MATCH).is_some_and(|t| t.as_bytes() == tag.as_bytes()) {
+        return Ok(StatusCode::NOT_MODIFIED.into_response());
+    }
+    let body = guest::state(&app.store.state().await?, &project, until);
+    Ok(([(header::ETAG, tag), (header::CACHE_CONTROL, "no-cache".into())], Json(body)).into_response())
+}
+
+async fn guest_log(State(app): Shared, Path(token): Path<String>, Query(q): Query<HashMap<String, String>>) -> Result<Response, Down> {
+    let Some((project, _)) = app.store.shared(&token).await? else {
+        return Ok(StatusCode::UNAUTHORIZED.into_response());
+    };
+    let word = |name| q.get(name).map(String::as_str).filter(|s| !s.is_empty());
+    let list = app.store.log_of(project["key"].as_str().unwrap_or(""), word("thing"), word("before").and_then(|b| b.parse().ok()), 100).await?;
+    Ok(([(header::CACHE_CONTROL, "no-store")], Json(guest::log(&list))).into_response())
+}
+
 async fn machine(app: &App, headers: &HeaderMap) -> Result<Option<String>, Fault> {
     let key = headers.get(header::AUTHORIZATION).and_then(|h| h.to_str().ok()).and_then(|h| h.strip_prefix("Bearer "));
     match key {
@@ -169,6 +222,7 @@ fn asset(kind: &'static str, body: &'static str) -> impl IntoResponse {
 }
 
 const HTML: &str = include_str!("../../web/index.html");
+const ENDED: &str = "<!doctype html><title>This link has ended</title><meta name=viewport content='width=device-width'><meta name=color-scheme content='dark'><body style='font:1.1rem system-ui;padding:3rem 1.5rem'>This link has ended. Links work for one day. Ask whoever sent it for a new one.";
 const CSS: &str = include_str!("../../web/app.css");
 const JS: &str = include_str!("../../web/app.js");
 const ICON: &str = include_str!("../../web/icon.svg");
@@ -192,11 +246,14 @@ async fn main() -> Result<(), Fault> {
     }
     let stamp = &store::hex(&store::hash(&format!("{CSS}{JS}{ICON}")))[..12];
     let home = var("HOME_URL", "");
+    // Between these two marks stands what only the owner gets.
+    let guest: String = HTML.split("<!--owner-->").enumerate().map(|(i, s)| if i == 0 { s } else { s.split_once("<!--/owner-->").map_or("", |(_, rest)| rest) }).collect();
     let app = Arc::new(App {
         store,
         owner: var("OWNER", "nobody"),
         site: var("SITE", "http://127.0.0.1:8799"),
         gate: var("GATE_URL", "http://127.0.0.1:8800/coordination/enter"),
+        guest: guest.replace("{{v}}", stamp).replace("<body>", "<body data-guest>"),
         page: HTML.replace("{{v}}", stamp).replace("{{home}}", &if home.is_empty() { String::new() } else { format!("<a href=\"{home}\">Infra</a>") }),
     });
     let public = Router::new()
@@ -205,6 +262,10 @@ async fn main() -> Result<(), Fault> {
         .route("/sign-out", post(leave))
         .route("/api/state", get(state))
         .route("/api/log", get(history))
+        .route("/api/share", post(share).delete(unshare))
+        .route("/s/{token}", get(guest_page))
+        .route("/s/{token}/api/state", get(guest_state))
+        .route("/s/{token}/api/log", get(guest_log))
         .route("/api/watch", post(watch))
         .route("/mcp", post(rpc))
         .route("/app.css", get(|| async { asset("text/css", CSS) }))

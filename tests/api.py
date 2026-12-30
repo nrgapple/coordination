@@ -30,9 +30,9 @@ class Stay(urllib.request.HTTPRedirectHandler):
 opener = urllib.request.build_opener(Stay)
 
 
-def http(path, body=None, base=PUBLIC, **headers):
+def http(path, body=None, base=PUBLIC, method=None, **headers):
     data = None if body is None else body if isinstance(body, bytes) else json.dumps(body).encode()
-    r = urllib.request.Request(f'http://{base}{path}', data, {k.replace('_', '-'): v for k, v in headers.items()})
+    r = urllib.request.Request(f'http://{base}{path}', data, {k.replace('_', '-'): v for k, v in headers.items()}, method=method)
     try:
         r = opener.open(r, timeout=10)
     except urllib.error.HTTPError as e:
@@ -310,6 +310,67 @@ try:
     is_(tool('now', agent='two', text='Hinges')[0], f'ok, you are A{other}. A{one} changes the same, git cannot combine it: src/fence.rs')
     two()
     is_(tool('now', agent='two', text='Hinges')[0], f'ok, you are A{other}')
+
+    # A link shows one project to somebody else, for a day, and nothing can be done with it.
+    def shared(path, **more):
+        return http(link + path, **more)
+
+    J = dict(Content_Type='application/json')
+    is_(http('/api/share', dict(project='orchard'), **J)[0], 401)
+    is_(http('/api/share', dict(project='orchard'), Authorization='Bearer ' + keys['mini'], **J)[0], 401)
+    is_(http('/api/share', b'project=orchard', Cookie=cookie, Content_Type='application/x-www-form-urlencoded')[0], 415)     # what a form of another site could send
+    is_(http('/api/share', dict(project='nowhere'), Cookie=cookie, **J)[0], 404)
+    is_(http('/api/share', {}, Cookie=cookie, **J)[0], 404)
+    two(clashes=[dict(who=['one', 'two'], files=['src/fence.rs'], sure=[]), dict(who=['one', 'editor'], files=['secret.txt'], sure=['secret.txt'])], jobs=['cameras for v11'])
+    subprocess.run(['psql', '-q', database, '-c', "update machines set jobs_for = 'orchard'; update agents set opener = 'editor' where id = 'one'; update agents set parent = 'editor' where id = 'two'"], check=True)
+    link = http('/api/share', dict(project='orchard'), Cookie=cookie, **J)[2]['path']
+    assert len(link.removeprefix('/s/')) == 40, link
+    status, headers, page = shared('')
+    is_([status, headers['Cache-Control'], headers['Set-Cookie'], 'data-guest' in page, 'app.js' in page], [200, 'no-store', None, True, True])
+    for word in ('sign-out', 'Sign out', 'extras', 'sharing', '<!--', '{{', env['GATE_URL']):
+        assert word not in page, word
+    full, seen = state(), shared('/api/state')[2]
+    is_(seen['projects'], [dict(key='orchard', name='Orchard')])
+    is_({a['n'] for a in seen['agents']}, {a['n'] for a in full['agents'] if a.get('project') == 'orchard'})
+    is_({r['project'] for r in seen['releases']}, {'orchard'})
+    is_([(r['version'], r['items']) for r in seen['releases']], [(r['version'], r['items']) for r in full['releases'] if r['project'] == 'orchard'])
+    guests = {a['n']: a for a in seen['agents']}
+    is_([guests[one]['id'], guests[one]['opener'], guests[other].get('parent')], [f'A{one}', 'another', None])
+    is_({a.get('parent') for a in seen['agents']} - {a['id'] for a in seen['agents']}, {None})
+    is_([(m['jobs'], m['clashes']) for m in seen['machines'] if m['id'] == 'mini'], [(['cameras for v11'], [dict(who=[f'A{one}', f'A{other}'], files=['src/fence.rs'], sure=[])])])
+    assert abs(seen['until'] - time.time() - 86400) < 60, seen['until']
+    is_(set(seen), {'now', 'until', 'projects', 'agents', 'machines', 'releases'})
+    # Not a word of the other projects, of T3's own names or of what only the owner sees, in all that comes out.
+    whole = json.dumps([seen, shared('/api/log')[2], *(shared(f'/api/log?thing=A{a["n"]}&project=gazette')[2] for a in full['agents']), shared('/api/log?thing=owner')[2], shared('/api/log?thing=mini')[2], shared('/api/log?thing=v30')[2]])
+    for word in ('gazette', 'Gazette', 'headlines', 'Weekend', 'secret.txt', 'editor', 'stranger', 'Which project', 'example/', '"boss"', '"kid"', '"e1"', 'env', 'Signed', 'link that shows', 'New key'):
+        assert word not in whole, word
+    assert 'Tracing light' in whole and 'Combining v11' in whole
+    is_(shared(f'/api/log?thing=A{next(a["n"] for a in full["agents"] if a["id"] == "editor")}')[2], [])
+    first = shared('/api/log')[2]
+    assert first and all(e['id'] < first[-1]['id'] for e in shared(f'/api/log?before={first[-1]["id"]}')[2])
+    # It opens no other door, neither as a cookie nor as a key, and takes nothing.
+    token = link.removeprefix('/s/')
+    is_([http('/api/state', Cookie='__Host-coordination=' + token)[0], http('/mcp', {}, Authorization='Bearer ' + token)[0], http('/api/watch', {}, Authorization='Bearer ' + token)[0], http('/enter?code=' + token)[0]], [401, 401, 401, 303])
+    is_([shared('', body={}, **J)[0], shared('/api/state', body={}, **J)[0], shared('/api/log', method='DELETE')[0], shared('/api/share', body=dict(project='gazette'), **J)[0]], [405, 405, 405, 404])
+    is_([http('/s/' + token[:-1] + x)[0] for x in ('', 'zz', '%00')] + [http('/s/')[0], http(f'/s/{cookie.split("=")[1]}/api/state')[0]], [410, 410, 410, 404, 401])
+    tag = shared('/api/state')[1]['ETag']
+    is_(shared('/api/state', If_None_Match=tag)[0], 304)
+    # The owner sees that it is open and can end it, also one that has been read before. A day later it ends by itself.
+    is_([s['project'] for s in state()['shares']], ['orchard'])
+    is_(log('orchard')[0]['text'], 'Made a link that shows this project to others for a day')
+    is_(http('/api/share?project=orchard', method='DELETE')[0], 401)
+    is_(http('/api/share?project=gazette', method='DELETE', Cookie=cookie)[0], 204)
+    is_(shared('/api/state')[0], 200)
+    is_(http('/api/share?project=orchard', method='DELETE', Cookie=cookie)[0], 204)
+    is_([shared('')[0], shared('/api/state', If_None_Match=tag)[0], shared('/api/log')[0], state()['shares']], [410, 401, 401, []])
+    link = http('/api/share', dict(project='orchard'), Cookie=cookie, **J)[2]['path']
+    is_(shared('/api/state')[0], 200)
+    subprocess.run(['psql', '-q', database, '-c', "update passes set expires = now() - interval '1 second' where kind = 'share'"], check=True)
+    is_([shared('')[0], shared('/api/state')[0], shared('/api/log')[0]], [410, 401, 401])
+    assert 'This link has ended' in shared('')[2]
+    assert token not in subprocess.check_output(['pg_dump', '--data-only', '--inserts', database], text=True)     # only its hash is kept
+    link = http('/api/share', dict(project='gazette'), Cookie=cookie, **J)[2]['path']
+    is_([(m['jobs'], m['clashes']) for m in shared('/api/state')[2]['machines'] if m['id'] == 'mini'], [([], [])])     # another project's work
 
     # Nothing new is said without a body, and leaving ends the session.
     tag = http('/api/state', Cookie=cookie)[1]['ETag']

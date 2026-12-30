@@ -104,7 +104,7 @@ impl Store {
     pub async fn issue(&self, kind: &str, token: &str, seconds: f64) -> Result<(), Fault> {
         let db = self.db().await?;
         db.execute("delete from passes where expires < now()", &[]).await?;
-        db.execute("insert into passes values ($1, $2, now() + make_interval(secs => $3))", &[&hash(token), &kind, &seconds]).await?;
+        db.execute("insert into passes (hash, kind, expires) values ($1, $2, now() + make_interval(secs => $3))", &[&hash(token), &kind, &seconds]).await?;
         if kind == "session" { self.write("owner", "door", "owner", &json!({"signed": "in"})).await } else { Ok(()) }
     }
     pub async fn pass(&self, kind: &str, token: &str) -> Result<bool, Fault> {
@@ -120,6 +120,34 @@ impl Store {
             self.write("owner", "door", "owner", &json!({"signed": "out"})).await?;
         }
         Ok(())
+    }
+    /// A link to one project. False: there is no such project.
+    pub async fn share(&self, project: &str, token: &str, seconds: f64) -> Result<bool, Fault> {
+        let mut db = self.db().await?;
+        let tx = db.transaction().await?;
+        tx.execute("delete from passes where expires < now()", &[]).await?;
+        let made = tx.execute("insert into passes (hash, kind, expires, project) select $1, 'share', now() + make_interval(secs => $2), key from projects where key = $3",
+            &[&hash(token), &seconds, &project]).await? == 1;
+        if made {
+            tx.execute("insert into log (who, project, kind, thing, now) values ('owner', $1, 'door', 'owner', $2)", &[&project, &json!({"shared": true})]).await?;
+        }
+        tx.commit().await?;
+        self.changed();
+        Ok(made)
+    }
+    pub async fn unshare(&self, project: &str) -> Result<(), Fault> {
+        let db = self.db().await?;
+        if db.execute("delete from passes where kind = 'share' and project = $1", &[&project]).await? > 0 {
+            db.execute("insert into log (who, project, kind, thing, now) values ('owner', $1, 'door', 'owner', $2)", &[&project, &json!({"ended": true})]).await?;
+        }
+        self.changed();
+        Ok(())
+    }
+    /// The project a link shows, and until when.
+    pub async fn shared(&self, token: &str) -> Result<Option<(Value, i64)>, Fault> {
+        let q = "select jsonb_strip_nulls(jsonb_build_object('key', key, 'name', name, 'icon', icon)), extract(epoch from expires)::bigint
+                 from passes join projects on key = project where hash = $1 and kind = 'share' and expires > now()";
+        Ok(self.db().await?.query_opt(q, &[&hash(token)]).await?.map(|r| (r.get(0), r.get(1))))
     }
     pub async fn machine(&self, key: &str) -> Result<Option<String>, Fault> {
         let row = self.db().await?.query_opt("select id from machines where key = $1", &[&hash(key)]).await?;
@@ -416,6 +444,21 @@ impl Store {
         Ok(rows.iter().filter_map(|r| {
             let e: Value = r.get(0);
             Some(json!({"id": e["id"], "at": e["at"], "utc": e["utc"], "who": e["who"], "project": e["project"], "thing": e["thing"], "kind": e["kind"], "name": e["name"], "text": tell(&e)?}))
+        }).collect())
+    }
+    /// The same for whoever was given a link: agents, releases and what is in them, of this project alone.
+    pub async fn log_of(&self, project: &str, thing: Option<&str>, before: Option<i64>, most: i64) -> Result<Vec<Value>, Fault> {
+        let rows = self.db().await?.query(
+            "select jsonb_build_object('id', id, 'at', extract(epoch from at)::bigint, 'utc', to_char(at at time zone 'UTC', 'YYYY-MM-DD HH24:MI:SS'), 'who', who, 'kind', kind, 'thing', thing, 'name', name, 'was', was, 'now', now)
+             from log where kind in ('agent', 'release', 'item') and ($3::bigint is null or id < $3)
+               and (project = $1 or (project is null and kind = 'agent' and thing in (select 'A' || n from agents where project = $1)))
+               and (now -> 'clash' ->> 'with' is null or now -> 'clash' ->> 'with' in (select 'A' || n from agents where project = $1))     -- the files of another project
+               and ($2::text is null or thing = $2 or (kind = 'item' and 'v' || (was ->> 'release') = $2))
+             order by id desc limit $4", &[&project, &thing, &before, &most]).await?;
+        Ok(rows.iter().filter_map(|r| {
+            let mut e: Value = r.get(0);
+            e["text"] = json!(tell(&e)?);
+            Some(e)
         }).collect())
     }
     /// What no trigger sees.

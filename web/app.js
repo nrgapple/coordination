@@ -1,5 +1,6 @@
 "use strict"
 // Draws /api/state: who works on what in each project, and what goes into which release. Read only. Agents write through MCP.
+// Whoever was given a link gets the same page at /s/…, with one project and without what belongs to the owner.
 
 const STEPS = [["planned", "Planned"], ["combining", "Combining"], ["testing", "Testing"], ["passed", "Passed"], ["live", "Live"]]
 const PHASE = { planned: "Planned", combining: "Combining", testing: "In testing", failed: "Checks failed", passed: "Checks passed", deploying: "Deploying", live: "Live" }
@@ -14,10 +15,14 @@ let state = null, etag = "", heard = 0, skew = 0, came = Date.now() / 1000
 let pick = "", half = "agents"   // the project that is looked at, empty for all, and on a phone which half of it
 const opened = new Set()         // what the reader has unfolded, by key, so a redraw keeps it
 
+const guest = "guest" in document.body.dataset
+const api = guest ? location.pathname.replace(/\/+$/, "") : ""
+
 // What the reader chose stays on this device.
+const own = guest ? "guest " : ""
 const kept = {
-  get: key => { try { return localStorage.getItem(key) } catch { return null } },
-  set: (key, value) => { try { localStorage.setItem(key, value) } catch { /* a private window */ } },
+  get: key => { try { return localStorage.getItem(own + key) } catch { return null } },
+  set: (key, value) => { try { localStorage.setItem(own + key, value) } catch { /* a private window */ } },
 }
 // How many hours back finished agents are shown, whether agents sent by others are, and in the tree from left to right what
 // stands on a card: everything, or on a small one the title of the chat or what the agent is doing.
@@ -54,6 +59,7 @@ function icon(name) {
     on: "M3 3h10v10H3zM5.500 8l2 2 3-4",
     off: "M3 3h10v10H3z",
     panel: "M2.500 3h11v10h-11zM6.500 3v10",
+    share: "M8 9.500V2M5.300 4.700 8 2l2.700 2.700M5 7H3.500v7h9V7H11",
     dots: "M3.500 8h.01M8 8h.01M12.500 8h.01",
     across: "M1.500 6h4v4h-4zM5.500 8h5M8 8V3.500h2.500M8 8v4.500h2.500M10.500 2h4v3h-4zM10.500 6.500h4v3h-4zM10.500 11h4v3h-4z",
     all: "M3 3h4v4H3zM9 3h4v4H9zM3 9h4v4H3zM9 9h4v4H9z",
@@ -117,7 +123,7 @@ function outline() {
 
 const plain = s => s.replace(/[[\]]/g, "")
 const machine = id => state.machines.find(m => m.id === id)
-const link = a => `A${a.n} [${plain(a.title)}](t3-thread://v2/${machine(a.machine)?.env}/${a.id})`
+const link = a => guest ? `A${a.n} ${plain(a.title)}` : `A${a.n} [${plain(a.title)}](t3-thread://v2/${machine(a.machine)?.env}/${a.id})`
 const copyRelease = r => [`${project(r.project).name} v${r.version} (${PHASE[r.phase].toLowerCase()})`, ...r.items.map(i => `- ${i.issue ? `#${i.issue} ` : ""}${i.title} (${ITEM[i.state].toLowerCase()}${i.agent ? `, A${i.agent}` : ""})`)].join("\n")
 
 let hide
@@ -149,7 +155,7 @@ function told(project, thing) {
   const key = `${project} ${thing}`, had = logs.get(key) || {}
   if (had.etag !== etag) {
     logs.set(key, { ...had, etag })
-    fetch(`/api/log?${new URLSearchParams({ project, thing })}`).then(r => r.ok ? r.json() : null).then(list => {
+    fetch(`${api}/api/log?${new URLSearchParams({ project, thing })}`).then(r => r.ok ? r.json() : null).then(list => {
       if (list) logs.get(key).list = [...list, ...(had.list || []).filter(e => e.id < list.at(-1)?.id)]
       if (list && getSelection().isCollapsed) draw()
     }).catch(() => {})
@@ -158,7 +164,7 @@ function told(project, thing) {
 }
 async function older(project, thing) {
   const had = logs.get(`${project} ${thing}`)
-  const r = await fetch(`/api/log?${new URLSearchParams({ project, thing, before: had.list.at(-1).id })}`)
+  const r = await fetch(`${api}/api/log?${new URLSearchParams({ project, thing, before: had.list.at(-1).id })}`)
   const list = r.ok ? await r.json() : []
   had.list = [...had.list, ...list]; had.end = !list.length
   draw()
@@ -283,13 +289,13 @@ function more(a) {
     a.memory != null && h("p", { class: "facts" }, `Its memory is ${Math.round(a.memory * 100)}% full. `, a.memory >= NEARLY && "When it is full, it goes on with a summary."),
     timeline(a.project || "", `A${a.n}`),
     h("p", { class: "facts" },
-      parent ? ["Sent by ", who(parent.n), " ", parent.title] : a.opener ? ["Opened for you by ", byId.has(a.opener) ? who(byId.get(a.opener).n) : "another chat"] : "Started by you", `, ${day(a.started).toLowerCase()} at ${clock(a.started)}`,
+      parent ? ["Sent by ", who(parent.n), " ", parent.title] : a.opener ? [guest ? "Opened by " : "Opened for you by ", byId.has(a.opener) ? who(byId.get(a.opener).n) : "another chat"] : guest ? "Started by the owner" : "Started by you", `, ${day(a.started).toLowerCase()} at ${clock(a.started)}`,
       a.said ? [". Last word ", since(a.said, "", " ago")] : "", "."),
     waits(a) && h("p", { class: "facts" }, through(waits(a)) ? "Waited for " : "Waits for ", who(a.waits), ` ${waits(a).title}`, through(waits(a)) && ", which has finished", "."),
     clashes(a).map(c => h("p", { class: "facts" }, who(c.with.n), c.sure.length ? [" changes the same, and git cannot combine it: ", h("b", null, files(c.sure, 9)), ". "] : " ",
       ...(rest => rest.length ? [`${c.sure.length ? "Both also change" : "also changes"} ${files(rest, 9)}, which git can combine.`] : [])(c.files.filter(f => !c.sure.includes(f))))),
     a.issues.length > 0 && h("p", { class: "facts" }, "Issues ", issues(a)),
-    h("div", { class: "ids" },
+    !guest && h("div", { class: "ids" },
       h("button", { "data-key": `link ${a.n}`, onclick: () => copy(link(a), `A${a.n} with its link`) }, icon("copy"), "Link for a chat"),
       h("button", { "data-key": `id ${a.n}`, onclick: () => copy(a.id, "the thread ID") }, icon("copy"), "Thread ID")))
 }
@@ -393,7 +399,7 @@ function stem(p, list) {
   return [some.map(a => twig(a)), rest]
 }
 // Whoever was sent by nobody was started by the reader. So the tree of one project begins with them.
-const you = kids => h("li", { class: "me" }, h("div", { class: "you" }, "You"), h("ul", { class: "next" }, kids))
+const you = kids => h("li", { class: "me" }, h("div", { class: "you" }, guest ? "Owner" : "You"), h("ul", { class: "next" }, kids))
 
 // The lines from whoever sent somebody to whom they sent, in one picture under the cards. Green towards those at work, with
 // something moving along it, red towards somebody who is stuck, orange towards somebody nobody hears from.
@@ -593,6 +599,37 @@ function drawReleases() {
   $("next").textContent = first ? `v${first.version} ${PHASE[first.phase].toLowerCase()}` : ""
 }
 
+// ---- links for others
+
+const when = at => new Date(at * 1000).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })
+const links = new Map()   // the last one made for each project. The server keeps only its hash, so it cannot be shown again
+async function share() {
+  const key = pick, made = fetch("/api/share", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ project: key }) })
+    .then(r => r.ok ? r.json() : Promise.reject(r.status)).then(s => location.origin + s.path)
+  // Safari lets a page copy only within the tap, so it gets the promise of a text.
+  let copied = window.ClipboardItem && navigator.clipboard?.write?.([new ClipboardItem({ "text/plain": made.then(t => new Blob([t], { type: "text/plain" })) })]).then(() => true, () => false)
+  try { links.set(key, await made) } catch { return say("There is no link. The server did not answer") }
+  copied = await copied || await navigator.clipboard?.writeText(links.get(key)).then(() => true, () => false)
+  say(copied ? "Copied the link" : "The browser did not allow copying. Here is the link")
+  look_up()
+}
+async function unshare() {
+  const key = pick, r = await fetch(`/api/share?${new URLSearchParams({ project: key })}`, { method: "DELETE" }).catch(() => ({}))
+  if (!r.ok) return say("The server did not answer. The links still work")
+  links.delete(key)
+  say("The links no longer work")
+  look_up()
+}
+function drawSharing() {
+  if (guest) return
+  const open = (state.shares || []).filter(s => s.project === pick && s.until > now())
+  $("share").hidden = !pick
+  put($("sharing"), h("b", null, `Share ${project(pick).name}`), h("p", null, "Whoever has the link sees this project for one day. They see no other project and cannot change anything."),
+    h("button", { class: "make", "data-key": "share", onclick: share }, icon("copy"), "Copy a link"),
+    links.has(pick) && h("input", { readonly: true, "data-key": "link", "aria-label": "The link", value: links.get(pick), onclick: e => e.target.select() }),
+    open.length > 0 && h("p", { class: "open" }, h("span", null, `${count(open.length, "link")} open until ${when(open.at(-1).until)}`), h("button", { "data-key": "unshare", onclick: unshare }, open.length > 1 ? "End them" : "End it")))
+}
+
 // ---- the page
 
 // Shows new contents by changing only what differs. Swapping everything made Safari jump to the top, because for a moment the
@@ -640,11 +677,13 @@ function drawNeeds() {
 function draw() {
   byId = new Map(state.agents.map(a => [a.id, a]))
   kids = Map.groupBy(state.agents.filter(a => a.parent), a => a.parent)
+  if (guest) pick = state.projects[0].key
   if (pick && !state.projects.some(p => p.key === pick)) pick = ""
   drawProjects()
   drawAgents()
   drawReleases()
   drawNeeds()
+  drawSharing()
   document.body.dataset.half = half
   for (const a of document.querySelectorAll("[data-half]")) if (a.tagName === "A") {
     a.href = `#${pick || "all"}${a.dataset.half === "releases" ? "/releases" : ""}`
@@ -657,13 +696,14 @@ function tick() {
   for (const p of document.querySelectorAll("progress[data-since]")) p.value = Math.min(p.max, now() - p.dataset.since)
   const quiet = Date.now() / 1000 - (heard || came)
   $("fresh").textContent = !heard && quiet <= 20 ? "" : quiet > 20 ? `No connection for ${span(quiet)}` : "Live"
+  if (guest && quiet <= 20 && state) $("fresh").textContent = `Shared until ${when(state.until)}`
   $("fresh").className = quiet > 20 ? "lost" : "ok"
 }
 
 async function look_up() {
   if (!document.hidden) {
     try {
-      const r = await fetch("/api/state", { headers: etag ? { "if-none-match": etag } : {}, cache: "no-store" })
+      const r = await fetch(`${api}/api/state`, { headers: etag ? { "if-none-match": etag } : {}, cache: "no-store" })
       if (r.status === 401) return location.reload()
       if (r.ok) {
         etag = r.headers.get("etag") || ""
@@ -709,7 +749,8 @@ function arrange() {
 const rest = () => side(wide.matches && (kept.get("side") ?? (innerWidth < 1200 ? "shut" : "open")) === "open")
 
 $("menu").append(icon("panel"))
-$("dots").append(icon("dots"))
+$("dots")?.append(icon("dots"))
+$("share")?.append(icon("share"))
 $("menu").addEventListener("click", () => side(document.body.dataset.side !== "open", true))
 $("veil").addEventListener("click", () => side(false))
 $("projects").addEventListener("click", e => { if (e.target.closest("a") && !wide.matches) side(false) })

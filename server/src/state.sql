@@ -9,7 +9,7 @@ with shown as (
 select jsonb_build_object(
   'now', extract(epoch from now())::bigint,
   'machines', coalesce((select jsonb_agg(jsonb_build_object('id', id, 'name', name, 'kind', kind, 'env', env,
-      'seen', extract(epoch from seen)::bigint, 'load', load, 'jobs', jobs, 'clashes', clashes) order by sort, id) from machines), '[]'),
+      'seen', extract(epoch from seen)::bigint, 'load', load, 'jobs', jobs, 'jobs_for', jobs_for, 'clashes', clashes) order by sort, id) from machines), '[]'),
   'projects', coalesce((select jsonb_agg(jsonb_strip_nulls(jsonb_build_object('key', key, 'name', name, 'icon', icon, 'repo', repo)) order by lower(name))
       from projects where key in (select project from shown union select project from releases)), '[]'),
   'agents', coalesce((select jsonb_agg(jsonb_strip_nulls(jsonb_build_object('n', n, 'id', id, 'project', project, 'machine', machine, 'parent', parent,
@@ -18,6 +18,7 @@ select jsonb_build_object(
       'changed', extract(epoch from changed)::bigint, 'said', extract(epoch from said)::bigint,
       'closed', extract(epoch from closed)::bigint, 'how', how,
       'steps', steps, 'memory', round(memory::numeric, 2), 'opener', opener)) order by n) from shown s), '[]'),
+  'shares', coalesce((select jsonb_agg(jsonb_build_object('project', project, 'until', extract(epoch from expires)::bigint) order by expires) from passes where kind = 'share' and expires > now()), '[]'),
   'releases', coalesce((select jsonb_agg(jsonb_strip_nulls(jsonb_build_object('project', project, 'version', version, 'phase', phase,
       'since', extract(epoch from since)::bigint, 'note', note, 'sha', left(sha, 10), 'live_at', extract(epoch from live_at)::bigint, 'checks', checks,
       'items', coalesce((select jsonb_agg(jsonb_strip_nulls(jsonb_build_object('issue', issue, 'title', title, 'state', state, 'agent', agent)) order by id)

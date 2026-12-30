@@ -2,6 +2,21 @@
 setTimeout(() => (async () => {
   const q = x => document.querySelector(x), all = x => [...document.querySelectorAll(x)], wait = ms => new Promise(r => setTimeout(r, ms)), out = {}, copied = []
   const go = async x => { q(x).click(); await wait(40) }
+  // On top nothing slides under the views
+  const room = () => innerWidth < 768 ? "" : Math.round(q("#machines li").getBoundingClientRect().left - q("#halves").getBoundingClientRect().right)
+  out.room = [room()]; if (!guest) { q("#menu").click(); await wait(400); out.room.push(room()); q("#menu").click(); await wait(400) }
+  // Whoever was given a link: one project, nothing of the owner's, and everything else works.
+  if (guest) {
+    out.gone = ["#share", "#sharing", "#dots", "#extras", "form"].filter(x => q(x)); out.hidden = ["#side", "#menu"].every(x => q(x).offsetParent === null && getComputedStyle(q(x)).display === "none")
+    out.until = q("#fresh").textContent.replace(/\w+ \d+:\d+.*/, "…"); out.name = q("#name").textContent; out.start = innerWidth < 768 || (q("#turn").click(), await wait(40), q(".you").textContent)
+    location.hash = "all"; await wait(40); out.stays = q("#name").textContent + " " + all(".group").length; location.hash = "gazette"; await wait(40); out.stays += " " + q("#name").textContent
+    Object.defineProperty(navigator, "clipboard", { value: { writeText: async t => { copied.push(t) } }, configurable: true })
+    await go("#A4 > .card > .pill"); await go('[data-key="A5"]'); await wait(50); out.log = all("#A5 .more .log li").length; out.ids = all(".ids").length; out.by = q("#A5 .more .facts:last-of-type").textContent.split(",")[0]
+    out.links = all("#page a[href^=http]").length; location.hash = "orchard/releases"; await wait(40); out.releases = !!q("#releases").offsetParent + " " + all(".release").length
+    out.sideways = document.documentElement.scrollWidth - innerWidth; out.kept = Object.keys(CHOSEN).every(k => k.startsWith("guest ")); out.words = /Gazette|Recipes/.test(document.body.innerText)
+    document.body.textContent = "RESULT " + JSON.stringify(out, null, 1) + JSON.stringify(copied) + " END"
+    return
+  }
   // Every line ends at the card it leads to, also after something has moved.
   const lines = () => [all("#wires g:not(.flow, .waits) path").length === all("#wood :is(.next, .team) > li").length, all("#wires g:not(.flow, .waits) path").every(p => {
     const end = p.getPointAtLength(p.getTotalLength()), at = q("#wires").getBoundingClientRect(), card = (document.getElementById(p.dataset.key) || {}).firstElementChild?.getBoundingClientRect()
@@ -14,7 +29,7 @@ setTimeout(() => (async () => {
   const keepWaits = state.agents.map(a => a.waits); state.agents.find(a => a.n === 3).waits = 20; draw(); out.circle = all("#needs b").map(b => b.textContent).filter(t => t.includes("each other")).join() + " " + q("#A3 > .card").dataset.look
   state.agents.forEach((a, i) => { a.waits = keepWaits[i] }); const checks = state.agents.find(a => a.n === 20)
   checks.waits = 13; draw(); out.over = [q("#A20 > .card").dataset.look]; checks.state = "idle"; draw(); out.over.push(q("#A20 .meta b").textContent); checks.state = "working"; checks.waits = 3; draw()
-  Object.defineProperty(navigator, "clipboard", { value: { writeText: async t => { copied.push(t) } }, configurable: true })
+  Object.defineProperty(navigator, "clipboard", { value: { writeText: async t => { copied.push(t) }, write: async ([item]) => { copied.push(await (await item.getType("text/plain")).text()) } }, configurable: true })
   q('[data-key="A3"]').focus(); q('[data-key="A3"]').click()
   out.unfolds = !!q("#A3 .more"); out.focusKept = document.activeElement.dataset.key === "A3"
   await wait(40); out.lines.push(lines()); draw(); out.keptAfterRedraw = !!q("#A3 .more")
@@ -41,6 +56,10 @@ setTimeout(() => (async () => {
   const parts = () => all(".current > .release").map(r => !!r.querySelector(".items"))
   out.releases = [parts()]; await go('[data-key="fold orchard v55"]'); await go('[data-key="fold orchard v56"]'); await go('[data-key="fold orchard v54"]'); out.releases.push(parts(), CHOSEN.folds)
   const n = all(".history ol > li .row").length; await go('[data-key="history"]'); out.more = n + " to " + all(".history ol > li .row").length
+  // Sharing: a link for the project that is looked at, copied at once, and it can be ended
+  const offer = () => [q("#share").hidden, q("#sharing b").textContent, q("#sharing .open")?.textContent.replace(/\w+ \d+:\d+ .M/, "…"), q("#sharing input")?.value.slice(-12)].join(" | ")
+  out.share = [offer()]; await go("#share"); out.share.push(q("#sharing").matches(":popover-open")); await go('[data-key="share"]'); for (let i = 0; i < 20 && !q("#sharing input"); i++) await wait(50); await wait(60); out.share.push(offer(), copied.at(-1), q("#toast").textContent)
+  await go('[data-key="unshare"]'); await wait(60); out.share.push(offer(), q("#toast").textContent, q("#sharing").matches(":popover-open")); q("#sharing").hidePopover()
   // The projects
   const narrow = innerWidth < 768
   await go("#menu"); out.panel = document.body.dataset.side

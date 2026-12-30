@@ -70,6 +70,8 @@ pub fn tell(e: &Value) -> Option<String> {
         ("computer", _, true) if changed("name") => said.push(format!("New computer: {name}")),
         ("computer", ..) if changed("key") => said.push(format!("New key for {}", word(&e["thing"]))),
         ("computer", ..) if changed("heard") => said.push(format!("{name} reports again")),
+        ("door", ..) if changed("shared") => said.push("Made a link that shows this project to others for a day".into()),
+        ("door", ..) if changed("ended") => said.push("Ended the links that show this project to others".into()),
         ("door", ..) => said.push(format!("Signed {}", word(&now["signed"]))),
         _ => {}
     }

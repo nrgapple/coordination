@@ -77,8 +77,11 @@ create unique index if not exists items_issue on items (project, release, issue)
 create unique index if not exists items_title on items (project, release, title) where issue is null;
 -- "candidate:PROJECT" is what the watcher last said of the next release, "titles:PROJECT" are GitHub's titles of its issues.
 create table if not exists meta (key text primary key, value text not null);
--- Browser sessions and the one-time codes that start them. Only hashes are stored.
+-- Browser sessions, the one-time codes that start them, and links that show one project to somebody else. Only hashes are stored.
 create table if not exists passes (hash bytea primary key, kind text not null, expires timestamptz not null);
+alter table passes add column if not exists project text;
+-- The project a computer's job queue works for. Whoever was given a link to another one does not see the jobs.
+alter table machines add column if not exists jobs_for text;
 
 -- Everything that ever changed on the board, by itself through the triggers below. Nothing is taken out of it:
 -- what is removed from the board stays here with what it was, when, and by whom.

@@ -10,7 +10,7 @@ On a wide screen the tree also opens from left to right over the whole page:
 
 | Part | What it is |
 | --- | --- |
-| `server/` | One Rust program: the page, its data (`/api/state`, `/api/log`), the MCP server (`/mcp`) and what the computers report (`/api/watch`) |
+| `server/` | One Rust program: the page, its data (`/api/state`, `/api/log`), links that show one project to others (`/s/…`), the MCP server (`/mcp`) and what the computers report (`/api/watch`) |
 | `web/` | The page. Plain HTML, CSS and JavaScript, built into the program. No build step |
 | `agent/coord.py` | The one file on each computer. T3 starts it as an MCP server for its agents. Python only |
 | `deploy/` | Everything the server needs, and `deploy/release` |
