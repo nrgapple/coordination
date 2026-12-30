@@ -382,7 +382,7 @@ impl Store {
         if flag == Some("done") && text.chars().count() < 30 {
             answer += ". The owner sees only this line: say what changed, what you checked and what is open";
         }
-        if let Some(before) = before.filter(|b| flag.is_none() && repeats(b, &text)) {
+        if let Some(before) = before.filter(|b| flag.is_none() && *b != text && repeats(b, &text)) {
             answer += &format!(". Much of this stood in your last line already: \"{before}\". Say only what is new, and nothing when nothing is");
         }
         if let Some((w, false)) = waits {
