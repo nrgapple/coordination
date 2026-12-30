@@ -1,0 +1,519 @@
+"use strict"
+// Draws /api/state: who works on what in each project, and what goes into which release. Read only. Agents write through MCP.
+
+const STEPS = [["planned", "Planned"], ["combining", "Combining"], ["testing", "Testing"], ["passed", "Passed"], ["live", "Live"]]
+const PHASE = { planned: "Planned", combining: "Combining", testing: "In testing", failed: "Checks failed", passed: "Checks passed", deploying: "Deploying", live: "Live" }
+const ITEM = { planned: "Planned", working: "In work", ready: "Ready", merged: "Merged", live: "Live" }
+const STATE = { working: "Working", waiting: "Waiting for its agents", lost: "Not heard from", idle: "Idle", failed: "Failed", stopped: "Stopped", blocked: "Stuck", done: "Done" }
+const LOST = 150   // seconds after which a computer counts as gone. The server has the same number.
+const $ = id => document.getElementById(id)
+
+const HOURS = [[0, "Off"], [3, "3 h"], [24, "Day"]]
+
+let state = null, etag = "", heard = 0, skew = 0
+let pick = "", half = "agents"   // the project that is looked at, empty for all, and on a phone which half of it
+const opened = new Set()         // what the reader has unfolded, by key, so a redraw keeps it
+
+// What the reader chose stays on this device.
+const kept = {
+  get: key => { try { return localStorage.getItem(key) } catch { return null } },
+  set: (key, value) => { try { localStorage.setItem(key, value) } catch { /* a private window */ } },
+}
+// How many hours back finished agents are shown, and whether agents sent by others are.
+const show = { finished: Number(kept.get("finished") ?? 3), subagents: kept.get("subagents") !== "0" }
+
+function h(tag, props, ...kids) {
+  const e = document.createElement(tag)
+  for (const [k, v] of Object.entries(props || {})) {
+    if (v == null || v === false) continue
+    if (k.startsWith("on")) e.addEventListener(k.slice(2), v)
+    else e.setAttribute(k, v === true ? "" : v)
+  }
+  e.append(...kids.flat(9).filter(k => k != null && k !== false && k !== ""))
+  return e
+}
+
+function icon(name) {
+  const paths = {
+    copy: "M6 6V3.5h6.500v7H10M3.500 5.500H10v7H3.500z",
+    mini: "M2.500 5.500h11v5.500h-11zM5 13h6",
+    laptop: "M3.500 4h9v6.500h-9zM1.500 12.500h13",
+    tower: "M4.500 2h7v12h-7zM7 5h2M7 7.500h2M8 11.500h.01",
+    more: "M6 4l4 4-4 4",
+    log: "M8 4.500V8l2.500 1.500M2.500 8a5.500 5.500 0 1 0 1.700-4L2.500 5.500M2.500 2.500v3h3",
+    pick: "M8 2.500 13.500 8 8 13.500 2.500 8z",
+    on: "M3 3h10v10H3zM5.500 8l2 2 3-4",
+    off: "M3 3h10v10H3z",
+    panel: "M2.500 3h11v10h-11zM6.500 3v10",
+    dots: "M3.500 8h.01M8 8h.01M12.500 8h.01",
+    all: "M3 3h4v4H3zM9 3h4v4H9zM3 9h4v4H3zM9 9h4v4H9z",
+  }
+  const ns = "http://www.w3.org/2000/svg", s = document.createElementNS(ns, "svg"), p = document.createElementNS(ns, "path")
+  s.setAttribute("viewBox", "0 0 16 16"); s.setAttribute("aria-hidden", "true"); s.setAttribute("class", `icon i-${name}`)
+  p.setAttribute("d", paths[name] || paths.laptop); s.append(p)
+  return s
+}
+
+// ---- words
+
+const now = () => Date.now() / 1000 + skew
+function span(s) {
+  s = Math.max(0, s)
+  if (s < 60) return Math.floor(s) + " s"
+  const m = Math.floor(s / 60)
+  if (m < 60) return m + " min"
+  if (m < 24 * 60) return Math.floor(m / 60) + " h" + (m % 60 && m < 600 ? ` ${m % 60} min` : "")
+  return Math.floor(m / 1440) + " d"
+}
+// A time that counts on by itself between two redraws.
+const since = (at, before = "", after = "") => h("time", { "data-at": at, "data-before": before, "data-after": after, title: new Date(at * 1000).toLocaleString() }, before + span(now() - at) + after)
+const clock = at => new Date(at * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
+function day(at) {
+  const d = new Date(at * 1000), days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(d).setHours(0, 0, 0, 0)) / 864e5)
+  return days <= 0 ? "Today" : days === 1 ? "Yesterday" : d.toLocaleDateString([], { weekday: "long", month: "short", day: "numeric" })
+}
+const count = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`
+function model(id = "") {
+  const c = id.match(/^claude-([a-z]+)-(\d+)(?:-(\d+))?/), g = id.match(/^gpt-([\d.]+)-?(\w*)/), big = s => s[0].toUpperCase() + s.slice(1)
+  return c ? `${big(c[1])} ${c[2]}${c[3] ? "." + c[3] : ""}` : g ? `${g[2] ? big(g[2]) : "GPT"} ${g[1]}` : id
+}
+
+// ---- things that copy
+
+const plain = s => s.replace(/[[\]]/g, "")
+const machine = id => state.machines.find(m => m.id === id)
+const link = a => `A${a.n} [${plain(a.title)}](t3-thread://v2/${machine(a.machine)?.env}/${a.id})`
+const copyRelease = r => [`${project(r.project).name} v${r.version} (${PHASE[r.phase].toLowerCase()})`, ...r.items.map(i => `- ${i.issue ? `#${i.issue} ` : ""}${i.title} (${ITEM[i.state].toLowerCase()}${i.agent ? `, A${i.agent}` : ""})`)].join("\n")
+
+let hide
+function say(text) {
+  $("toast").textContent = text
+  $("toast").className = "on"
+  clearTimeout(hide)
+  hide = setTimeout(() => { $("toast").className = "" }, 1800)
+}
+async function copy(text, what) {
+  try {
+    await navigator.clipboard.writeText(text)
+    say(`Copied ${what}`)
+  } catch {
+    say("The browser did not allow copying")
+  }
+}
+const pill = (label, text, key) => h("button", { class: "pill", "data-key": `copy ${key || label}`, "aria-label": `Copy ${label}`, title: "Copy", onclick: () => copy(text(), label) }, label, icon("copy"))
+
+function fold(key, draw) {
+  opened.has(key) ? opened.delete(key) : opened.add(key)
+  draw()
+}
+
+// ---- what happened. Asked for only when somebody unfolds it, and again when something is new.
+
+const logs = new Map()
+function told(project, thing) {
+  const key = `${project} ${thing}`, had = logs.get(key) || {}
+  if (had.etag !== etag) {
+    logs.set(key, { ...had, etag })
+    fetch(`/api/log?${new URLSearchParams({ project, thing })}`).then(r => r.ok ? r.json() : null).then(list => {
+      if (list) logs.get(key).list = [...list, ...(had.list || []).filter(e => e.id < list.at(-1)?.id)]
+      if (list && getSelection().isCollapsed) draw()
+    }).catch(() => {})
+  }
+  return had.list
+}
+async function older(project, thing) {
+  const had = logs.get(`${project} ${thing}`)
+  const r = await fetch(`/api/log?${new URLSearchParams({ project, thing, before: had.list.at(-1).id })}`)
+  const list = r.ok ? await r.json() : []
+  had.list = [...had.list, ...list]; had.end = !list.length
+  draw()
+}
+const stamp = at => h("time", { title: new Date(at * 1000).toLocaleString() }, day(at) === "Today" ? clock(at) : new Date(at * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }))
+
+// First the latest few. everything: with whom it was about, for the history of a whole project.
+function timeline(project, thing, everything) {
+  const list = told(project, thing), key = `log ${project} ${thing}`, open = opened.has(key) || everything
+  if (!list) return h("p", { class: "facts" }, "Looking it up …")
+  const had = logs.get(`${project} ${thing}`)
+  return [h("ol", { class: "log", "aria-label": "What happened" }, (open ? list : list.slice(0, 6)).map(e => h("li", null, stamp(e.at),
+      h("span", null, everything && [h("b", null, e.thing), " ", e.kind === "agent" && e.name && h("small", null, `${e.name}: `)], e.text, e.who?.[0] === "A" && e.who !== e.thing && h("small", null, ` by ${e.who}`))))),
+    !open && list.length > 6 ? h("button", { class: "unfold", "data-key": key, onclick: () => fold(key, draw) }, `Show ${list.length === 100 ? "all" : list.length - 6 + " more"}`)
+      : open && list.length >= 100 && !had.end && h("button", { class: "unfold", "data-key": `older ${key}`, onclick: () => older(project, thing) }, "Show older")]
+}
+
+// ---- projects
+
+const OTHER = { key: "", name: "Other" }
+const project = key => state.projects.find(p => p.key === key) || OTHER
+const inside = a => !pick || a.project === pick
+
+// Its emoji, else its first letters on a colour that is always the same for it.
+function tile(p) {
+  const letters = p.name.split(/[\s-]+/).filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join("")
+  const tone = [...p.key].reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 7) % 6
+  return p.icon ? h("span", { class: "tile emoji", "aria-hidden": "true" }, p.icon) : h("span", { class: "tile", "data-tone": tone, "aria-hidden": "true" }, letters)
+}
+
+function drawProjects() {
+  const row = (key, name, picture, list) => {
+    const n = list.filter(a => look(a) === "working").length, stuck = list.some(a => a.flag === "blocked")
+    return h("a", { href: `#${key || "all"}`, "data-key": `project ${key}`, title: name, "aria-current": pick === key && "page" }, picture, h("span", { class: "name" }, name),
+      stuck ? h("span", { class: "n stuck" }, "Stuck") : n > 0 && h("span", { class: "n" }, h("i", { class: "dot" }), n))
+  }
+  const of = p => state.agents.filter(a => a.project === p.key)
+  const [busy, quiet] = [true, false].map(b => state.projects.filter(p => of(p).some(awake) === b))
+  const list = ps => ps.map(p => row(p.key, p.name, tile(p), of(p)))
+  put($("projects"), row("", "All projects", h("span", { class: "tile all" }, icon("all")), state.agents),
+    busy.length > 0 && h("h2", null, "Active"), list(busy), quiet.length > 0 && h("h2", null, "Quiet"), list(quiet))
+  put($("name"), pick ? project(pick).name : "All projects")
+  document.title = `${pick ? project(pick).name : "All projects"} · Coordination`
+}
+
+// ---- agents
+
+let byId, kids
+const gone = m => m?.seen && now() - m.seen > LOST
+const look = a => a.flag === "blocked" ? "blocked" : a.state === "working" && gone(machine(a.machine)) ? "lost" : a.state !== "idle" ? a.state
+  : (kids.get(a.id) || []).some(awake) ? "waiting" : a.flag === "done" ? "done" : "idle"
+// Whoever is not awake has finished. The reader decides how far back to see it.
+const awake = a => a.flag === "blocked" || a.state === "working" && !(look(a) === "lost" && now() - a.changed > 3600)
+  || a.leads && now() - a.changed < 86400 || (kids.get(a.id) || []).some(awake)
+const ended = a => a.closed || a.changed
+const seen = a => awake(a) || now() - ended(a) < show.finished * 3600 || opened.has(`A${a.n}`) || (kids.get(a.id) || []).some(seen)
+const place = id => machine(id)?.name || id
+const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth"
+
+function jump(n) {
+  const a = state.agents.find(a => a.n === n)
+  if (!a) return say(`A${n} is no longer on the board`)
+  half = "agents"
+  if (!inside(a)) pick = a.project || ""
+  if (byId.has(a.parent)) show.subagents = true
+  opened.add(`A${n}`)
+  settle()
+  const card = $(`A${n}`)
+  card?.scrollIntoView({ block: "center", behavior: calm() })
+  card?.firstChild.classList.add("found")
+}
+const who = n => h("button", { class: "who", "data-key": `who ${n}`, title: state.agents.find(a => a.n === n)?.title, onclick: () => jump(n) }, `A${n}`)
+
+function issues(a, most = 99) {
+  const repo = project(a.project).repo
+  return a.issues.slice(0, most).map((n, i) => [i ? " " : "", repo ? h("a", { href: `https://github.com/${repo}/issues/${n}`, target: "_blank", rel: "noopener" }, `#${n}`) : `#${n}`])
+}
+
+function more(a) {
+  const parent = byId.get(a.parent)
+  return h("div", { class: "more" },
+    a.detail && h("p", { class: "detail" }, a.detail),
+    timeline(a.project || "", `A${a.n}`),
+    h("p", { class: "facts" },
+      parent ? ["Sent by ", who(parent.n), " ", parent.title] : "Started by you", `, ${day(a.started).toLowerCase()} at ${clock(a.started)}`,
+      a.said ? [". Last word ", since(a.said, "", " ago")] : "", "."),
+    a.issues.length > 0 && h("p", { class: "facts" }, "Issues ", issues(a)),
+    h("div", { class: "ids" },
+      h("button", { "data-key": `link ${a.n}`, onclick: () => copy(link(a), `A${a.n} with its link`) }, icon("copy"), "Link for a chat"),
+      h("button", { "data-key": `id ${a.n}`, onclick: () => copy(a.id, "the thread ID") }, icon("copy"), "Thread ID")))
+}
+
+// Whoever has finished is one line.
+const how = a => a.how ? { deleted: "Deleted", archived: "Archived" }[a.how] : { failed: "Failed", stopped: "Stopped", lost: "Not heard from" }[look(a)]
+const slim = (a, key) => h("div", { class: "card slim", "data-look": look(a) },
+  h("button", { class: "head", "aria-expanded": "false", "data-key": key, title: a.title, onclick: () => fold(key, drawAgents) },
+    h("i", { class: "dot", role: "img", "aria-label": STATE[look(a)] }), h("span", { class: "title" }, a.title || "New thread"), how(a) && h("b", null, how(a)), since(ended(a), "", " ago")),
+  pill(key, () => link(a)))
+
+const at = id => h("span", { class: "at" }, icon(machine(id)?.kind), place(id))
+
+function card(a, root) {
+  const key = `A${a.n}`, open = opened.has(key), s = look(a), busy = a.state === "working"
+  if (!open && !awake(a)) return slim(a, key)
+  const team = kids.get(a.id) || [], up = team.filter(k => look(k) === "working").length
+  const meta = [
+    root && at(a.machine),
+    s !== "working" && h("b", null, how(a) || STATE[s]),
+    busy ? since(a.began || a.changed) : since(ended(a), "", " ago"),
+    model(a.model),
+    a.uses && a.uses !== a.machine && h("span", { class: "uses" }, "runs on ", at(a.uses)),
+    a.issues.length > 0 && a.issues.slice(0, 3).map(n => `#${n}`).join(" ") + (a.issues.length > 3 ? " …" : ""),
+    busy && a.now && a.said && now() - a.said > 1500 && since(a.said, "said ", " ago"),
+  ].filter(Boolean)
+  const size = team.length > 0 && count(team.length, "agent") + (!up ? "" : up === team.length ? " working" : `, ${up} working`)
+  const role = a.leads ? [icon("pick"), h("span", null, `In charge of ${a.leads}`, size && h("small", null, ` · ${up && up < team.length ? `${up} of ${team.length} working` : size}`))] : size && [icon("pick"), h("span", null, `Coordinates ${size}`)]
+  return h("div", { class: "card", "data-look": s, "data-leads": Boolean(a.leads && awake(a)) && "" },
+    h("button", { class: "head", "aria-expanded": String(open), "data-key": key, onclick: () => fold(key, drawAgents) },
+      role && h("span", { class: "role" }, role),
+      h("span", { class: "title" }, h("i", { class: "dot", role: "img", "aria-label": STATE[s] }), h("span", null, a.title || "New thread")),
+      a.now ? h("span", { class: "now" }, a.now) : busy && !a.native && h("span", { class: "now none" }, "Has not said what it is doing"),
+      h("span", { class: "meta" }, meta.map(m => h("span", null, m)))),
+    pill(key, () => link(a)),
+    open && more(a))
+}
+
+const order = list => [...list].sort((a, b) => awake(b) - awake(a) || (awake(a) ? a.n - b.n : ended(b) - ended(a)))
+
+// The latest three that have finished stand there, the others behind a button.
+function short(key, list) {
+  const old = list.filter(a => !awake(a) && !opened.has(`A${a.n}`)), rest = old.length > 4 && !opened.has(key) ? old.slice(3) : []
+  return [list.filter(a => !rest.includes(a)), old.length > 4 && h("li", { class: "rest" },
+    h("button", { class: "unfold", "aria-expanded": String(!rest.length), "data-key": key, onclick: () => fold(key, drawAgents) }, icon("more"), rest.length ? `${rest.length} more finished` : "Show fewer"))]
+}
+
+// Everybody stands under whoever sent it. Those on another computer hang on that computer.
+function branch(a, root) {
+  const [under, rest] = show.subagents ? short(`rest A${a.n}`, order((kids.get(a.id) || []).filter(seen))) : [[]]
+  const [near, far] = [under.filter(k => k.machine === a.machine), Map.groupBy(under.filter(k => k.machine !== a.machine), k => k.machine)]
+  return h("li", { id: `A${a.n}` }, card(a, root),
+    under.length > 0 && h("ul", { class: "team" }, near.map(k => branch(k)),
+      [...far].map(([id, list]) => h("li", { class: "on" }, h("p", null, at(id)), h("ul", { class: "team" }, list.map(k => branch(k))))), rest))
+}
+const size = a => (awake(a) ? 1 : .4) + (show.subagents ? (kids.get(a.id) || []).filter(seen).slice(0, 12).reduce((n, k) => n + size(k), 0) : 0)
+
+// First who is in charge of something, then who has sent others, then the rest.
+const rank = a => a.leads ? 0 : (kids.get(a.id) || []).some(awake) ? 1 : awake(a) ? 2 : 3
+const roots = list => list.filter(a => !byId.has(a.parent) && seen(a)).sort((a, b) => rank(a) - rank(b) || (rank(a) < 3 ? a.n - b.n : ended(b) - ended(a)))
+
+// Side by side as far as there is room, each one onto the shortest column.
+const room = () => Math.max(1, Math.min(3, Math.floor(($("tree").clientWidth + 20) / 380)))
+let columns = 1
+function spread(list) {
+  columns = room()
+  const all = Array.from({ length: Math.min(columns, list.length) }, () => ({ high: 0, kids: [] }))
+  for (const [weight, el] of list) {
+    const c = all.reduce((a, b) => b.high < a.high ? b : a)
+    c.high += weight; c.kids.push(el)
+  }
+  return h("div", { class: "columns" }, all.map(c => h("ul", { class: "roots" }, c.kids)))
+}
+
+function group(p, list) {
+  const next = state.releases.filter(r => r.project === p.key && r.phase !== "live").at(-1)
+  return h("li", { class: "group" },
+    h("div", { class: "of" }, h("a", { href: `#${p.key}`, "data-key": `of ${p.key}` }, tile(p), h("h2", null, p.name)),
+      next && h("a", { class: "soon", href: `#${p.key}/releases`, "data-key": `soon ${p.key}` }, `v${next.version} ${PHASE[next.phase].toLowerCase()}`)),
+    h("ul", { class: "roots" }, listing(p, list).map(([, el]) => el)))
+}
+// The heads of a project with their weights, for the columns.
+function listing(p, list) {
+  const [some, rest] = short(`rest ${p.key}`, list)
+  return [...some.map(a => [size(a), branch(a, true)]), ...(rest ? [[.4, rest]] : [])]
+}
+
+// "sleeves for parks" and "cameras for parks" are one line: parks, sleeves, cameras.
+const jobs = list => [...Map.groupBy(list, j => j.split(" for ")[1] || "")].map(([who, js]) => h("span", null, who && h("b", null, who, " "), js.map(j => j.split(" for ")[0]).join(", ")))
+
+function computer(m, list) {
+  const here = list.filter(a => a.machine === m.id && a.state === "working").length
+  const guest = list.find(a => a.uses === m.id && a.machine !== m.id && look(a) === "working")
+  const other = state.agents.some(a => a.machine === m.id && a.state === "working")
+  const lost = gone(m)
+  const does = !m.seen ? "Not connected" : lost ? here ? since(m.seen, "Lost ") : "Quiet" : here ? `${here} working` : guest ? ["Runs for ", who(guest.n)] : other ? "Busy elsewhere" : m.jobs.length ? count(m.jobs.length, "job") : "Quiet"
+  const load = !lost && m.load != null && Math.min(100, Math.round(m.load * 100))
+  return h("li", { "data-live": Boolean(!lost && (here || guest || m.jobs.length)) && "", "data-lost": Boolean(lost && here) && "" }, icon(m.kind), h("b", null, m.name), h("span", null, does),
+    load !== false && h("progress", { max: 100, value: load, "aria-label": `${load}% load`, title: `${load}% load` }))
+}
+
+const choose = (what, value) => { show[what] = value; kept.set(what, Number(value)); drawAgents() }
+
+function drawAgents() {
+  const list = state.agents.filter(inside)
+  put($("machines"), state.machines.map(m => computer(m, list)),
+    state.machines.filter(m => m.jobs.length && !gone(m)).map(m => h("li", { class: "jobs" }, at(m.id), jobs(m.jobs))))
+  const busy = list.filter(a => look(a) === "working").length
+  put($("filters"), h("p", null, busy ? `${busy} working` : "Nobody is working"),
+    h("button", { "aria-pressed": String(show.subagents), "data-key": "show subagents", onclick: () => choose("subagents", !show.subagents) }, icon(show.subagents ? "on" : "off"), "Subagents"),
+    h("div", { class: "seg", role: "group", "aria-label": "Show finished agents" }, h("span", null, "Finished"),
+      HOURS.map(([n, label]) => h("button", { "aria-pressed": String(show.finished === n), "data-key": `finished ${n}`, onclick: () => choose("finished", n) }, label))))
+  const groups = [...state.projects, OTHER].map(p => [p, roots(list.filter(a => (a.project || "") === p.key))]).filter(([, r]) => r.length)
+  put($("tree"), !groups.length ? h("p", { class: "empty" }, list.length ? "Everybody has finished." : "Nothing happened here in the last day.")
+    : spread(pick ? listing(...groups[0]) : groups.sort((a, b) => b[1].some(awake) - a[1].some(awake)).map(([p, r]) => [1 + r.reduce((n, a) => n + size(a), 0), group(p, r)])))
+  const open = opened.has("everything")
+  put($("everything"), h("button", { class: "unfold", "aria-expanded": String(open), "data-key": "everything", onclick: () => fold("everything", drawAgents) }, icon("log"), pick ? "Everything that happened here" : "Everything that happened"),
+    open && timeline(pick, "", true))
+  $("busy").textContent = busy ? `${busy} working` : "quiet"
+}
+
+// ---- releases
+
+let list
+const usual = () => {   // how long the checks take: the middle of the last nine
+  const t = list.map(r => r.checks).filter(Boolean).slice(0, 9).sort((a, b) => a - b)
+  return t.length ? t[t.length >> 1] / 1000 : 0
+}
+
+function named(r, i) {
+  const repo = project(r.project).repo, text = i.issue ? [h("b", null, `#${i.issue}`), ` ${i.title}`] : i.title
+  return i.issue && repo ? h("a", { href: `https://github.com/${repo}/issues/${i.issue}`, target: "_blank", rel: "noopener" }, text) : text
+}
+
+const things = r => h("ul", { class: "items" }, r.items.map(i => h("li", { "data-state": i.state },
+  h("i", { class: "mark", "aria-hidden": "true" }),
+  h("span", { class: "what" }, named(r, i)),
+  i.agent && who(i.agent),
+  r.phase !== "live" && h("small", null, ITEM[i.state]))))
+
+// Each release folds to its first line, and stays as the reader left it. Later ones begin folded.
+const folds = JSON.parse(kept.get("folds") || "{}")
+function release(r, open, inner) {
+  const key = `${r.project} v${r.version}`
+  open = folds[key] ?? open
+  const turn = () => {
+    folds[key] = !open
+    kept.set("folds", JSON.stringify(Object.fromEntries(Object.entries(folds).slice(-60))))
+    drawReleases()
+  }
+  const log = `what v${r.version}`, wait = r.phase === "live" ? since(r.live_at || r.since, "for ") : since(r.since, "for ")
+  return h("article", { class: "release", "data-phase": r.phase },
+    h("div", { class: "top" },
+      h("button", { class: "unfold", "aria-expanded": String(open), "data-key": `fold ${key}`, onclick: turn }, icon("more"), h("h2", null, `v${r.version}`), h("span", null, h("b", null, PHASE[r.phase]), " ", open ? wait : `· ${count(r.items.length, "change")}`)),
+      pill(`v${r.version}`, () => copyRelease(r))),
+    open && inner(),
+    open && h("div", { class: "what" }, h("button", { class: "unfold", "aria-expanded": String(opened.has(log)), "data-key": log, onclick: () => fold(log, drawReleases) }, icon("log"), "What happened"), opened.has(log) && timeline(r.project, `v${r.version}`)))
+}
+
+function coming(r, i) {
+  const at = r.phase === "failed" ? 2 : r.phase === "deploying" ? 4 : STEPS.findIndex(([p]) => p === r.phase)
+  const most = usual(), done = r.items.filter(i => i.state === "ready" || i.state === "merged").length
+  const bar = r.phase === "testing" && most > 0 && h("progress", { max: Math.round(most), value: Math.min(Math.round(now() - r.since), Math.round(most)), "data-since": r.since, "aria-label": "Checks" })
+  return release(r, i === 0, () => [
+    h("ol", { class: "steps" }, STEPS.map(([, label], i) => h("li", { class: i < at ? "past" : i === at ? "here" : null, "aria-current": i === at && "step" }, i === 4 && r.phase === "deploying" ? "Deploying" : label))),
+    bar, bar && h("p", { class: "usual" }, `The checks usually take about ${span(Math.round(most / 60) * 60)}.`),
+    r.note && h("p", { class: "note" }, r.note),
+    r.items.length ? [h("p", { class: "tally" }, `${done} of ${count(r.items.length, "change")} ready`), things(r)] : h("p", { class: "empty" }, "Nothing is planned for it yet.")])
+}
+
+function past(r) {
+  const key = `v${r.version}`, open = opened.has(key)
+  return h("li", null,
+    h("div", { class: "row" },
+      h("button", { class: "unfold", "aria-expanded": String(open), "data-key": key, onclick: () => fold(key, drawReleases) }, icon("more"), h("b", null, `v${r.version}`),
+        h("span", null, r.items.length ? r.items.length === 1 ? r.items[0].title : count(r.items.length, "change") : r.note || "No issue named"), h("time", null, clock(r.live_at || r.since))),
+      pill(key, () => copyRelease(r))),
+    open && h("div", { class: "inside" }, r.note && h("p", { class: "note" }, r.note), things(r),
+      h("p", { class: "facts" }, [r.checks && `Checks took ${span(r.checks / 1000)}`, r.sha && `commit ${r.sha}`].filter(Boolean).join(", ")), timeline(r.project, key)))
+}
+
+function drawReleases() {
+  list = state.releases.filter(r => r.project === pick)
+  const next = list.filter(r => r.phase !== "live").sort((a, b) => a.version - b.version)
+  const [live, ...old] = list.filter(r => r.phase === "live")
+  const some = opened.has("history") ? old : old.slice(0, 12)
+  put($("releases"),
+    next.map(coming),
+    live && release(live, true, () => [live.note && h("p", { class: "note" }, live.note), live.items.length > 0 && things(live)]),
+    old.length > 0 && h("div", { class: "history" }, h("h2", null, "Earlier releases"),
+      [...Map.groupBy(some, r => day(r.live_at || r.since))].map(([name, list]) => [h("h3", null, name), h("ol", null, list.map(past))]),
+      some.length < old.length && h("button", { "data-key": "history", onclick: () => fold("history", drawReleases) }, `Show ${old.length - some.length} more`)))
+  document.body.toggleAttribute("data-releases", list.length > 0)
+  const first = next[0]
+  $("next").textContent = first ? `v${first.version} ${PHASE[first.phase].toLowerCase()}` : ""
+}
+
+// ---- the page
+
+// Swaps the contents and gives the focus back to what had it.
+function put(box, ...kids) {
+  const key = box.contains(document.activeElement) && document.activeElement.dataset.key
+  box.replaceChildren(...kids.flat(9).filter(Boolean))
+  if (key) box.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus({ preventScroll: true })
+}
+
+function drawNeeds() {
+  const from = p => !pick || p !== pick ? ` · ${project(p).name}` : ""
+  const stuck = state.agents.filter(a => a.flag === "blocked"), bad = state.releases.filter(r => r.phase === "failed")
+  put($("needs"),
+    stuck.map(a => h("button", { "data-key": `needs ${a.n}`, onclick: () => jump(a.n) }, h("b", null, `A${a.n} is stuck`, from(a.project)), h("span", null, a.now || a.title))),
+    bad.map(r => h("a", { href: `#${r.project}/releases` }, h("b", null, `v${r.version} failed its checks`, from(r.project)), h("span", null, r.note || "Open it for what went into it"))))
+}
+
+function draw() {
+  byId = new Map(state.agents.map(a => [a.id, a]))
+  kids = Map.groupBy(state.agents.filter(a => a.parent), a => a.parent)
+  if (pick && !state.projects.some(p => p.key === pick)) pick = ""
+  drawProjects()
+  drawAgents()
+  drawReleases()
+  drawNeeds()
+  document.body.dataset.half = half
+  for (const a of document.querySelectorAll("[data-half]")) if (a.tagName === "A") {
+    a.href = `#${pick || "all"}${a.dataset.half === "releases" ? "/releases" : ""}`
+    a.toggleAttribute("aria-current", a.dataset.half === half)
+  }
+}
+
+function tick() {
+  for (const t of document.querySelectorAll("time[data-at]")) t.textContent = t.dataset.before + span(now() - t.dataset.at) + t.dataset.after
+  for (const p of document.querySelectorAll("progress[data-since]")) p.value = Math.min(p.max, now() - p.dataset.since)
+  const quiet = Date.now() / 1000 - heard
+  $("fresh").textContent = !heard ? "" : quiet > 20 ? `No connection for ${span(quiet)}` : "Live"
+  $("fresh").className = quiet > 20 ? "lost" : "ok"
+}
+
+async function look_up() {
+  if (!document.hidden) {
+    try {
+      const r = await fetch("/api/state", { headers: etag ? { "if-none-match": etag } : {}, cache: "no-store" })
+      if (r.status === 401) return location.reload()
+      if (r.ok) {
+        etag = r.headers.get("etag") || ""
+        state = await r.json()
+        skew = state.now - Date.now() / 1000
+      }
+      if (r.ok || r.status === 304) heard = Date.now() / 1000
+      // Somebody marking text is reading it. The next look draws it.
+      if (r.ok && getSelection().isCollapsed) draw()
+      else if (r.ok) etag = ""
+    } catch { /* offline: the header says so */ }
+    tick()
+  }
+  clearTimeout(look_up.next)
+  look_up.next = setTimeout(look_up, 5000)
+}
+
+// The address says what is looked at: #all, #orchard, #orchard/releases. Without one it is what was looked at last.
+function read() {
+  const [key, part] = decodeURIComponent(location.hash.slice(1) || kept.get("project") || "all").split("/")
+  pick = key === "all" ? "" : key
+  half = part === "releases" ? "releases" : "agents"
+}
+function settle() {   // after pick or half changed
+  history.replaceState(null, "", `#${pick || "all"}${half === "releases" ? "/releases" : ""}`)
+  kept.set("project", pick || "all")
+  if (state) draw()
+}
+
+// From here on the panel stands beside the page. Where that takes much of the width it begins as a strip of pictures.
+const wide = matchMedia("(min-width: 48rem)")
+const scroll = () => [$("agents"), $("releases"), document.querySelector("main")].forEach(e => e.scrollTo(0, 0))
+function side(open, chosen) {
+  document.body.dataset.side = open ? "open" : "shut"
+  $("menu").setAttribute("aria-expanded", String(open))
+  if (chosen && wide.matches) kept.set("side", open ? "open" : "shut")
+  if (chosen && open && !wide.matches) $("projects").querySelector("[aria-current]")?.focus()
+}
+const rest = () => side(wide.matches && (kept.get("side") ?? (innerWidth < 1200 ? "shut" : "open")) === "open")
+
+$("menu").append(icon("panel"))
+$("dots").append(icon("dots"))
+$("menu").addEventListener("click", () => side(document.body.dataset.side !== "open", true))
+$("veil").addEventListener("click", () => side(false))
+$("projects").addEventListener("click", e => { if (e.target.closest("a") && !wide.matches) side(false) })
+addEventListener("keydown", e => {
+  if (e.key === "Escape" && !wide.matches && document.body.dataset.side === "open") { side(false); $("menu").focus() }
+})
+wide.addEventListener("change", rest)
+addEventListener("hashchange", () => {
+  const before = pick
+  read(); settle()
+  if (pick !== before) { scrollTo(0, 0); scroll() }
+  else {   // begin the other half at its top, under the tabs
+    const top = $("halves").previousElementSibling.getBoundingClientRect().bottom + scrollY
+    if (scrollY > top) scrollTo(0, top)
+  }
+})
+document.addEventListener("visibilitychange", () => { if (!document.hidden) look_up() })
+new ResizeObserver(() => { if (state && room() !== columns) drawAgents() }).observe($("tree"))
+setInterval(tick, 1000)
+rest()
+read()
+look_up()

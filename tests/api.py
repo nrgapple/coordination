@@ -1,0 +1,284 @@
+#!/usr/bin/env python3
+"""Runs the server against an empty test database and goes through everything agents and the page do.
+
+  tests/api.py BINARY "host=/var/run/postgresql user=ops dbname=coordination_test"
+
+The database is emptied first, so its name has to end in _test. deploy/release runs this on the droplet.
+"""
+import json
+import os
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+
+binary, database = sys.argv[1:]
+if not database.split('dbname=')[1].split()[0].endswith('_test'):
+    raise SystemExit('Not a test database')
+PUBLIC, GATE = '127.0.0.1:18799', '127.0.0.1:18800'
+env = dict(os.environ, DATABASE=database, PUBLIC=PUBLIC, GATE=GATE, OWNER='owner@example.test', SITE='http://' + PUBLIC, GATE_URL='http://' + GATE + '/coordination/enter')
+subprocess.run(['psql', '-q', database, '-c', 'drop schema public cascade; create schema public'], check=True, stderr=subprocess.DEVNULL)
+keys = {m[0]: subprocess.check_output([binary, 'key', *m], env=env, text=True).strip() for m in (('mini', 'Mac mini', 'mini'), ('air',), ('pc', 'Workstation', 'tower'))}
+
+
+class Stay(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a):
+        return None
+
+
+opener = urllib.request.build_opener(Stay)
+
+
+def http(path, body=None, base=PUBLIC, **headers):
+    data = None if body is None else body if isinstance(body, bytes) else json.dumps(body).encode()
+    r = urllib.request.Request(f'http://{base}{path}', data, {k.replace('_', '-'): v for k, v in headers.items()})
+    try:
+        r = opener.open(r, timeout=10)
+    except urllib.error.HTTPError as e:
+        r = e
+    text = r.read().decode()
+    return r.status, r.headers, json.loads(text) if 'json' in (r.headers['Content-Type'] or '') else text
+
+
+def rpc(method, params=None, machine='mini', agent='', project='orchard', **headers):
+    status, _, out = http('/mcp', dict(jsonrpc='2.0', id=1, method=method, params=params or {}),
+                          Authorization='Bearer ' + keys[machine], X_Agent=agent, X_Project=project, **headers)
+    return status, out
+
+
+def tool(name, machine='mini', agent='boss', here='orchard', **arguments):
+    status, out = rpc('tools/call', dict(name=name, arguments=arguments), machine, agent, here)
+    assert status == 200, out
+    return out['result']['content'][0]['text'], out['result']['isError']
+
+
+def watch(machine='mini', release=None, titles=None, **seen):
+    if release:
+        seen['releases'] = dict(orchard=dict(release, **(dict(titles=titles) if titles else {})))
+    for t in seen.get('threads', []):
+        t.setdefault('project', 'orchard')
+    assert http('/api/watch', seen, Authorization='Bearer ' + keys[machine])[0] == 204
+
+
+def is_(a, b):
+    assert a == b, f'\n  got      {a!r}\n  expected {b!r}'
+
+
+server = subprocess.Popen([binary], env=env)
+try:
+    for _ in range(50):
+        try:
+            if http('/healthz')[0] == 200:
+                break
+        except OSError:
+            time.sleep(.1)
+
+    # Nobody gets in without a session or a key.
+    is_(http('/api/state')[0], 401)
+    is_(http('/')[1]['Location'], env['GATE_URL'])
+    is_(http('/api/state', Cookie='__Host-coordination=nonsense')[0], 401)
+    is_(http('/api/watch', {})[0], 401)
+    is_(http('/mcp', {}, Authorization='Bearer coord_wrong')[0], 401)
+    is_(http('/mcp', {}, Authorization='Bearer ' + keys['mini'], Origin='https://evil.example')[0], 403)
+    is_(http('/mcp', Authorization='Bearer ' + keys['mini'])[0], 405)
+    # The gate exists only on its own port, and only for the owner.
+    is_(http('/coordination/enter', X_Forwarded_Email='owner@example.test')[0], 404)
+    is_(http('/coordination/enter', base=GATE)[0], 403)
+    is_(http('/coordination/enter', base=GATE, X_Forwarded_Email='other@example.test')[0], 403)
+    code = http('/coordination/enter', base=GATE, X_Forwarded_Email='owner@example.test')[1]['Location'].split(PUBLIC)[1]
+    session = http(code)[1]['Set-Cookie']
+    assert all(w in session for w in ('__Host-', 'HttpOnly', 'Secure', 'SameSite=Lax')), session
+    is_(http(code)[1]['Location'], env['GATE_URL'])  # once only
+    cookie = session.split(';')[0]
+    is_(http('/', Cookie=cookie)[0], 200)
+
+    def state():
+        return http('/api/state', Cookie=cookie)[2]
+
+    # MCP: the older handshake, the newer way without one, and what is wrong.
+    is_(rpc('initialize', dict(protocolVersion='2025-06-18'))[1]['result']['protocolVersion'], '2025-06-18')
+    is_(rpc('initialize', dict(protocolVersion='2024-01-01'))[1]['result']['protocolVersion'], '2025-11-25')
+    is_(http('/mcp', dict(jsonrpc='2.0', method='notifications/initialized'), Authorization='Bearer ' + keys['mini'])[0], 202)
+    meta = {'_meta': {'io.modelcontextprotocol/protocolVersion': '2026-07-28', 'io.modelcontextprotocol/clientCapabilities': {}}}
+    for method in ('server/discover', 'tools/list'):
+        kept = rpc(method, meta)[1]['result']
+        is_([kept['resultType'], kept['cacheScope'], kept['ttlMs'] > 0], ['complete', 'private', True])
+    names = [t['name'] for t in rpc('tools/list', meta, MCP_Protocol_Version='2026-07-28')[1]['result']['tools']]
+    is_(names, ['now', 'release', 'board'])
+    is_(rpc('tools/list', meta, MCP_Protocol_Version='2025-11-25')[1]['error']['code'], -32020)
+    is_(rpc('tools/list', {'_meta': {'io.modelcontextprotocol/protocolVersion': '2030-01-01'}})[1]['error']['code'], -32022)
+    is_(rpc('nonsense', meta)[0], 404)
+    is_(rpc('nonsense')[1]['error']['code'], -32601)
+    listed = rpc('tools/list')[1]
+    is_(listed['result']['tools'][0]['inputSchema']['properties']['on']['enum'], ['mini', 'air', 'pc'])
+    assert len(json.dumps(listed)) < 3700, f'The tools take too much of everybody\'s context: {len(json.dumps(listed))}'
+    assert env['SITE'] in rpc('initialize')[1]['result']['instructions']
+
+    # Agents.
+    is_(tool('now', agent='', text='Hello'), ('Pass me = your T3 thread id. In a shell: echo $T3CODE_THREAD_ID', True))
+    is_(tool('now', text=' '), ('text is missing.', True))
+    is_(tool('now', text='Combining v11', coordinator='releases'), ('ok, you are A1', False))
+    t = time.time()
+    watch(env='e1', load=.5, jobs=['build'], threads=[
+        dict(id='boss', title='Improve it', state='working', began=t-60, started=t-600, changed=t, model='m'),
+        dict(id='kid', title='Ball parks', parent='boss', state='working', began=t-60, started=t-60, changed=t)])
+    watch('pc', env='e2', threads=[dict(id='rig', title='Rig', parent='boss', state='working', began=t-60, started=t-60, changed=t)])
+    is_(tool('now', agent='kid', text='Tracing   light\nin the park', state='blocked', issues=[86], on='air', detail='Two lamps left')[1], False)
+    s = state()
+    kid = next(a for a in s['agents'] if a['id'] == 'kid')
+    is_([kid[k] for k in ('machine', 'uses', 'now', 'flag', 'issues', 'detail', 'title', 'parent')],
+        ['mini', 'air', 'Tracing light in the park', 'blocked', [86], 'Two lamps left', 'Ball parks', 'boss'])
+    is_([(m['id'], m['name'], m['kind']) for m in s['machines']], [('mini', 'Mac mini', 'mini'), ('air', 'air', 'laptop'), ('pc', 'Workstation', 'tower')])
+
+    # Several may be in charge, each of something else. Whoever takes one thing over takes it from the one before.
+    def leads():
+        return {a['id']: a['leads'] for a in state()['agents'] if a.get('leads')}
+
+    tool('now', agent='kid', text='Tracing', coordinator='Ball parks')
+    is_(leads(), dict(boss='releases', kid='Ball parks'))
+    tool('now', agent='kid', text='Tracing', coordinator='Releases')
+    is_(leads(), dict(kid='Releases'))
+    tool('now', agent='boss', text='Combining v11', coordinator=True)     # as older notes say it
+    is_(leads(), dict(boss='releases'))
+    tool('now', agent='kid', text='Tracing', coordinator='parks')
+    tool('now', agent='kid', text='Tracing light in the park', state='blocked', issues=[86], coordinator='')
+    is_(leads(), dict(boss='releases'))
+    # A new turn after "blocked" means the owner has answered. Somebody who is no longer seen has stopped.
+    watch(threads=[dict(id='kid', title='Ball parks', parent='boss', state='working', began=time.time()+1, changed=t)])
+    s = {a['id']: a for a in state()['agents']}
+    is_(s['kid'].get('flag'), None)
+    is_([s['boss']['state'], s['rig']['state']], ['idle', 'working'])
+    # Being seen again and again uses up no numbers.
+    for _ in range(5):
+        watch('pc', env='e2', threads=[dict(id='rig', title='Rig', state='idle', changed=t)])
+    watch('pc', env='e2', threads=[dict(id='new', title='New', state='idle', changed=t)])
+    is_(sorted(a['n'] for a in state()['agents']), [1, 2, 3, 4])
+
+    def log(project='', thing=''):
+        return http(f'/api/log?project={project}&thing={thing}', Cookie=cookie)[2]
+
+    # Everything is written down, with who did it and when. The same words twice are one entry.
+    is_(http('/api/log')[0], 401)
+    tool('now', agent='kid', text='Tracing light in the park')
+    tool('now', agent='kid', text='All lamps in', state='done')
+    told = log(thing='A' + str(kid['n']))
+    is_(told[0]['text'], 'Is done. “All lamps in”')
+    tool('now', agent='kid', text='All lamps in', state='done')
+    is_(len(log(thing='A' + str(kid['n']))), len(told))
+    is_(sum('n charge of' in e['text'] for e in told), 5)
+    is_([told[0]['who'], told[-1]['who'], told[-1]['text']], ['A' + str(kid['n']), 'mini', 'Started'])
+    assert abs(told[-1]['at'] - (t - 60)) < 2, told[-1]     # T3's time, not the time of the report
+    # What is archived or deleted in T3 is marked so, keeps its name, and stays in the log.
+    watch('pc', env='e2', threads=[dict(id='new', state='idle', changed=t, closed=t, how='deleted')])
+    new = next(a for a in state()['agents'] if a['id'] == 'new')
+    is_([new['title'], new['how'], new['closed']], ['New', 'deleted', round(t)])
+    is_(log(thing='A4')[0]['text'], 'Deleted in T3')
+    watch('pc', threads=[dict(id='never seen', state='idle', changed=t, closed=t, how='deleted')])
+    is_(len(state()['agents']), 4)
+
+    # Releases: planned by hand, then followed by what git and the checks say.
+    v10 = dict(version=10, sha='a'*40, at=t-5000, checks=300000, publish=10000, items=[dict(issue=1, title='One')])
+    watch(release=dict(live=[v10], candidate=None, ready=[]))
+    is_(tool('release', agent='kid', add=[dict(issue=2, title='Two'), dict(issue=3, title='Three', state='ready'), dict(title='Loose end')])[1], False)
+    is_(tool('release', version=12, add=[dict(issue=9, title='Nine')])[1], False)
+    is_(tool('release', version=10, add=[dict(issue=4)]), ('v10 is already live. The next release is v11.', True))
+    is_(tool('release', version=99)[1], True)
+    is_(tool('release', add=[dict(issue=5, by='A77')]), ('There is no A77.', True))
+    is_(tool('release', phase='live')[1], True)
+
+    def release(v):
+        return next(r for r in state()['releases'] if r['project'] == 'orchard' and r['version'] == v)
+
+    def names(v):
+        return {i.get('issue', i['title']): i['state'] for i in release(v)['items']}
+
+    is_(names(11), {2: 'planned', 3: 'ready', 'Loose end': 'planned'})
+    is_(release(11)['items'][0]['agent'], kid['n'])
+    tool('release', version=11, add=[dict(issue=9, title='Nine')])  # moves from v12
+    is_([names(12), names(11)[9]], [{}, 'planned'])
+    testing = dict(sha='b'*40, phase='testing', at=t-100, items=[dict(issue=2, title='Two, as on GitHub'), dict(issue=6, title='Six')])
+    watch(release=dict(live=[v10], candidate=testing, ready=[]))
+    is_([release(11)['phase'], names(11)], ['testing', {2: 'merged', 3: 'ready', 'Loose end': 'planned', 9: 'planned', 6: 'merged'}])
+    # The coordinator's word holds until something really changes.
+    tool('release', phase='combining', note='Waiting for the park')
+    watch(release=dict(live=[v10], candidate=testing, ready=[]))
+    is_([release(11)['phase'], release(11)['note']], ['combining', 'Waiting for the park'])
+    watch(release=dict(live=[v10], candidate=dict(testing, phase='passed'), ready=[]))
+    is_(release(11)['phase'], 'passed')
+    v11 = dict(version=11, sha='b'*40, at=t, checks=310000, publish=9000, items=testing['items'])
+    for _ in range(2):  # twice changes nothing
+        watch(release=dict(live=[v10, v11], candidate=None, ready=[]))
+    is_([release(11)['phase'], names(11)], ['live', {2: 'live', 6: 'live'}])
+    is_(names(12), {3: 'planned', 'Loose end': 'planned', 9: 'planned'})
+    steps = [e['text'].split('. ')[0] for e in log('orchard', 'v11') if e['kind'] == 'release'][::-1]
+    is_(steps, ['Planned', 'In testing', 'Note: Waiting for the park', 'Being combined', 'Checks passed', 'Deploying', 'Live'])
+    told = [e['text'] for e in log('orchard', 'v11')]
+    assert 'Loose end moved from v11 to v12' in told and 'Added: #2 Two (planned)' in told, told
+    is_(names(10), {1: 'live'})
+    # GitHub's titles reach what is planned before and after they were told.
+    tool('release', add=[dict(issue=40)])
+    watch(titles={'40': 'Forty', '41': 'Forty-one', '3': 'Three'}, release=dict(live=[]))
+    tool('release', add=[dict(issue=41)])
+    is_({i.get('issue'): i['title'] for i in release(12)['items'] if i.get('issue') in (3, 40, 41)}, {3: 'Three', 40: 'Forty', 41: 'Forty-one'})
+    tool('release', drop=[40, 41])
+    is_(sorted((e['text'], e['who']) for e in log('orchard', 'v12')[:2]), [('Taken out: #40 Forty', 'A1'), ('Taken out: #41 Forty-one', 'A1')])
+    # Old releases told later, with a gap, leave nothing planned behind them.
+    watch(release=dict(live=[dict(v10, version=n, items=[]) for n in (5, 8)]))
+    is_([(r['version'], r['phase']) for r in state()['releases']], [(12, 'planned'), (11, 'live'), (10, 'live'), (8, 'live'), (5, 'live')])
+    is_(len(names(12)), 3)
+
+    text, wrong = tool('board')
+    assert not wrong and 'v12 planned' in text and 'v11 is live' in text and 'A1 mini' in text, text
+    assert 'thread kid' in tool('board', id='A' + str(kid['n']))[0]
+    assert '#2 Two, as on GitHub [live' in tool('board', id='v11')[0], tool('board', id='v11')[0]
+    is_(tool('board', id='A99')[1], True)
+    is_(tool('board', id='é')[1], True)
+
+    # Projects: each has its own agents, its own coordinators and its own releases.
+    watch(projects=dict(gazette=dict(name='Village Gazette', repo='example/gazette', icon='📰'), orchard=dict(name='Orchard')))
+    watch('pc', projects=dict(gazette=dict(name='Something else')))     # the first computer's name stays
+    is_([(p['key'], p['name'], p.get('repo')) for p in state()['projects']], [('orchard', 'Orchard', None)])     # nothing happens there yet
+    tool('now', agent='editor', here='gazette', text='Writing headlines', coordinator='releases')
+    is_([(p['key'], p['name'], p.get('repo')) for p in state()['projects']], [('orchard', 'Orchard', None), ('gazette', 'Village Gazette', 'example/gazette')])
+    is_(leads(), dict(boss='releases', editor='releases'))
+    tool('now', agent='stranger', here='', text='Which project is this?')
+    is_(next(a for a in state()['agents'] if a['id'] == 'stranger').get('project'), None)
+    is_(tool('release', agent='stranger', here='')[1], True)
+    is_(tool('release', agent='editor', project='nowhere'), ('There is no project nowhere.', True))
+    # Without a watcher on its repository a release is moved on by hand, to the end, and may begin at any number.
+    is_(tool('release', agent='editor', here='gazette', version=30, add=[dict(title='Weekend front page'), dict(issue=2, title='Weather')])[1], False)
+    tool('release', agent='editor', version=30, phase='live')
+    paper = [r for r in state()['releases'] if r['project'] == 'gazette']
+    is_([(r['version'], r['phase'], [i['state'] for i in r['items']], 'live_at' in r) for r in paper], [(31, 'planned', [], False), (30, 'live', ['live', 'live'], True)])
+    is_(names(11), {2: 'live', 6: 'live'})     # the other project's is untouched
+    text = tool('board', agent='editor')[0]
+    assert 'Village Gazette' in text and 'in charge of releases' in text and 'Orchard' not in text, text
+    text = tool('board', agent='editor', project='all')[0]
+    assert 'Village Gazette' in text and 'Orchard' in text, text
+    assert 'v11 live' in tool('board', agent='editor', project='orchard', id='v11')[0]
+    is_(tool('board', agent='editor', id='v11')[1], True)
+
+    assert 'Signed in' in [e['text'] for e in log()] + [e['text'] for e in http('/api/log?thing=owner', Cookie=cookie)[2]]
+    is_({e['project'] for e in log('gazette')}, {'gazette'})
+    text = tool('board', agent='editor', id='log')[0]
+    assert 'v30 Live' in text and '[A' in text and ' UTC ' in text, text
+    assert 'UTC “Which project is this?”' in tool('board', agent='stranger', here='', id='A' + str(next(a for a in state()['agents'] if a['id'] == 'stranger')['n']))[0]
+    # The log is only added to.
+    for sql in ('delete from log', "update log set who = 'me'", 'truncate log'):
+        assert subprocess.run(['psql', '-q', database, '-c', sql], stderr=subprocess.DEVNULL).returncode, sql
+
+    # Nothing new is said without a body, and leaving ends the session.
+    tag = http('/api/state', Cookie=cookie)[1]['ETag']
+    is_(http('/api/state', Cookie=cookie, If_None_Match=tag)[0], 304)
+    tool('now', text='Something else')
+    is_(http('/api/state', Cookie=cookie, If_None_Match=tag)[0], 200)
+    http('/sign-out', b'', Cookie=cookie)
+    is_(http('/api/state', Cookie=cookie)[0], 401)
+    # A new key ends the old one.
+    subprocess.run([binary, 'key', 'pc'], env=env, check=True, stdout=subprocess.DEVNULL)
+    is_(rpc('ping', machine='pc')[0], 401)
+    print('All good')
+finally:
+    server.terminate()
+    server.wait(5)

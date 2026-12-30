@@ -1,0 +1,337 @@
+/* Dracula: draculatheme.com. The greys and the soft red are lighter than the originals so that small text stays readable. */
+:root {
+  color-scheme: dark;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  font: 16px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --bg: #282a36;
+  --side: #21222c;
+  --panel: #323443;
+  --ink: #f8f8f2;
+  --muted: #abb2cf;
+  --line: #44475a;
+  --wire: #6272a4;
+  --blue: #8be9fd;
+  --tint: #3a4259;
+  --go: #50fa7b;
+  --stop: #ff7a7a;
+  --stop-tint: #45303f;
+  --lead: #bd93f9;
+  --lead-tint: #3e3a59;
+  --pink: #ff79c6;
+  --yellow: #f1fa8c;
+  --orange: #ffb86c;
+}
+* { box-sizing: border-box }
+body, h1, h2, h3, p, ul, ol { margin: 0 }
+ul, ol { padding: 0; list-style: none }
+body { color: var(--ink); background: var(--bg); font-variant-numeric: tabular-nums; overflow-wrap: break-word }
+a { color: inherit }
+button {
+  color: inherit; background: var(--panel); font: inherit; font-size: .82rem; cursor: pointer;
+  padding: .45rem .75rem; border: 1px solid var(--line); border-radius: 7px; white-space: nowrap;
+  touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+}
+button:hover { border-color: var(--wire) }
+:focus-visible { outline: 2px solid var(--pink); outline-offset: 2px }
+small, h3, time { font-size: inherit }
+.icon { width: 1em; height: 1em; flex: none; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round }
+
+/* ---- the panel with the projects: a drawer on a phone, a column that folds to its pictures where there is room */
+#side {
+  position: fixed; inset: 0 auto 0 0; z-index: 5; width: min(17rem, 82vw); display: flex; flex-direction: column; overflow: hidden auto;
+  background: var(--side); padding: .8rem .6rem; translate: -100% 0; visibility: hidden; transition: translate .18s ease-out, visibility .18s;
+}
+[data-side=open] #side { translate: 0 0; visibility: visible }
+#veil { position: fixed; inset: 0; z-index: 4; background: #191a21b0; opacity: 0; pointer-events: none; transition: opacity .18s }
+[data-side=open] #veil { opacity: 1; pointer-events: auto }
+.brand { display: flex; align-items: center; gap: .6rem; padding: .1rem .35rem .8rem; letter-spacing: -.02em }
+.brand img { display: block; border-radius: 8px }
+#projects { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 2px }
+#projects a { display: flex; align-items: center; gap: .6rem; min-height: 2.6rem; padding: .3rem .45rem; border-radius: 8px; text-decoration: none; font-size: .92rem; color: var(--muted); position: relative }
+#projects a:hover { background: #2c2e3b }
+#projects a[aria-current] { background: var(--line); color: var(--ink) }
+#projects h2 { font-size: .75rem; font-weight: 600; color: var(--muted); padding: .9rem .45rem .25rem }
+.name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.n { display: flex; align-items: center; gap: .35rem; font-size: .8rem; color: var(--go) }
+.n .dot { background: currentColor; border-color: currentColor; margin: 0 }
+.n.stuck { color: var(--stop); font-weight: 600 }
+.tile { flex: none; display: grid; place-items: center; width: 1.65rem; height: 1.65rem; border-radius: 6px; font: 700 .7rem/1 var(--mono); color: var(--side); background: var(--lead) }
+.tile[data-tone="1"] { background: var(--blue) }
+.tile[data-tone="2"] { background: var(--go) }
+.tile[data-tone="3"] { background: var(--orange) }
+.tile[data-tone="4"] { background: var(--pink) }
+.tile[data-tone="5"] { background: var(--yellow) }
+.tile.emoji { background: none; font-size: 1.2rem }
+.tile.all { background: none; color: var(--lead); font-size: 1.25rem }
+
+#page { container: page / inline-size; min-width: 0 }
+#page > * { width: min(100% - 2rem, 104rem); margin-inline: auto }
+header { display: flex; align-items: center; gap: .5rem; padding: .7rem 0 }
+#menu, #dots { display: grid; padding: .5rem; font-size: 1.25rem; background: none; border-color: transparent; color: var(--muted) }
+#menu { margin-left: -.5rem }
+#dots { margin-right: -.5rem }
+.i-dots { stroke-width: 2.4 }
+#menu:hover, #dots:hover { color: var(--ink); background: var(--panel) }
+#extras { inset: 3.4rem 1rem auto auto; margin: 0; padding: .3rem; min-width: 9rem; color: var(--ink); background: var(--side); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 .5rem 2rem #0007 }
+#extras :is(a, button) { display: block; width: 100%; padding: .6rem .7rem; font-size: .9rem; text-align: left; text-decoration: none; background: none; border: none; border-radius: 7px }
+#extras :is(a, button):hover { background: var(--line) }
+h1 { flex: 1; min-width: 0; font-size: 1.25rem; line-height: 1.2; letter-spacing: -.03em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+#fresh { font-size: .82rem; color: var(--muted); white-space: nowrap }
+#fresh:not(:empty)::before { content: ""; display: inline-block; width: .45rem; height: .45rem; margin: 0 .35rem .08rem 0; border-radius: 50%; background: currentColor }
+#fresh.ok::before { background: var(--go) }
+#fresh.lost { color: var(--stop); font-weight: 600 }
+
+#needs { display: grid; gap: .5rem }
+#needs:not(:empty) { margin-bottom: .9rem }
+#needs > * {
+  display: block; width: 100%; text-align: left; white-space: normal; text-decoration: none; font-size: .9rem;
+  padding: .65rem .85rem; border: 1px solid var(--stop); border-radius: 11px; background: var(--stop-tint);
+}
+#needs b { display: block; color: var(--stop) }
+
+/* On a phone the two halves of a project that has releases take turns. */
+#halves { position: sticky; top: 0; z-index: 2; display: none; background: var(--bg); border-bottom: 1px solid var(--line); margin-bottom: .9rem }
+[data-releases] #halves { display: flex }
+#halves a { flex: 1; padding: .6rem 0 .55rem; text-decoration: none; font-weight: 600; font-size: .95rem; color: var(--muted); border-bottom: 2px solid transparent; margin-bottom: -1px }
+#halves span { font-weight: 400; font-size: .8rem; margin-left: .2rem }
+#halves a[aria-current] { color: var(--ink); border-color: var(--lead) }
+main { padding-bottom: 5rem }
+main > * { min-width: 0 }
+#agents { container: agents / inline-size }
+[data-half=agents] #releases, [data-half=releases] #agents { display: none }
+
+/* ---- the computers */
+#machines { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem }
+#machines > li:not(.jobs) {
+  display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 0 .25rem; padding: .45rem .45rem .5rem;
+  border: 1px solid var(--line); border-radius: 10px; font-size: .8rem; background: var(--side);
+}
+#machines .icon { color: var(--muted) }
+#machines > li > .icon { width: 1rem; height: 1rem }
+#machines [data-live] > .icon { color: var(--go) }
+#machines > li:not(.jobs) > b { grid-column: 1 / -1; grid-row: 1 }
+#machines b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+#machines li:not(.jobs) > span { font-size: .95em; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+#machines li[data-live] > span { color: var(--ink) }
+#machines li[data-lost] { border-color: var(--orange) }
+#machines li[data-lost] > span { color: var(--orange) }
+#machines progress { grid-column: 1 / -1; height: 3px; margin-top: .35rem; --tone: var(--wire) }
+#machines .jobs { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: .1rem .8rem; font-size: .82rem; color: var(--muted); padding: .1rem .15rem }
+.jobs .at { color: var(--ink) }
+.jobs b { font-weight: 600 }
+.at { white-space: nowrap }
+.at .icon { margin: 0 .25rem -.12rem 0 }
+
+#filters { display: flex; align-items: center; justify-content: flex-end; gap: .45rem; padding: .9rem 0 .7rem }
+#filters p { flex: 1; font-size: .85rem; color: var(--muted) }
+[data-releases] #filters p { display: none }   /* the tab above says it */
+#filters button { display: flex; align-items: center; gap: .35rem; background: none; color: var(--muted) }
+#filters button[aria-pressed=true] { color: var(--ink); background: var(--panel) }
+#filters [aria-pressed=true] .icon { color: var(--lead) }
+.seg { display: flex; align-items: center; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; font-size: .82rem; color: var(--muted) }
+.seg span { padding: 0 .5rem 0 .7rem }
+.seg button { border: none; border-radius: 0; padding: .5rem .6rem }
+
+/* ---- the tree. Every list draws its own rails: a post down the side and an arm to each entry. */
+#tree { --in: 1.05rem; --arm: 1.45rem }
+.columns { display: flex; align-items: flex-start; gap: 1.25rem }
+.columns > .roots { flex: 1; min-width: 0 }
+.roots { display: grid; grid-template-columns: minmax(0, 1fr); gap: .75rem }
+.columns > .roots:has(> .group) { gap: 1.6rem }
+.team { padding-left: var(--in) }
+.team > li { position: relative; padding-top: .5rem }
+.team > li::before, .team > li::after { content: ""; position: absolute; left: -.55rem; pointer-events: none }
+.team > li::before {   /* the arm, rounded into the post */
+  top: 0; width: .55rem; height: calc(var(--arm) + 1px); border: solid var(--wire); border-width: 0 0 1.5px 1.5px; border-bottom-left-radius: 8px;
+}
+.team > li:not(:last-child)::after { top: 0; bottom: 0; border-left: 1.5px solid var(--wire) }
+.team > .on { --arm: 1.2rem }
+.on > p { font-size: .82rem; font-weight: 600; padding: .1rem 0 0 .15rem }
+.on > .team { --arm: 1.45rem }
+.on > p .icon { color: var(--blue) }
+
+.of { display: flex; align-items: center; gap: .6rem; padding-bottom: .5rem }
+.of a { display: flex; align-items: center; gap: .55rem; text-decoration: none; min-height: 2rem }
+.of a:first-child { flex: 1; min-width: 0 }
+.of h2 { font-size: 1.05rem; letter-spacing: -.02em }
+.of a:hover { color: var(--blue) }
+.soon { font-size: .82rem; color: var(--muted) }
+
+.card { position: relative; background: var(--panel); border: 1px solid var(--line); border-radius: 10px }
+.card[data-leads] { border-color: var(--lead); background: linear-gradient(var(--lead-tint), var(--panel)) }
+.card[data-look=blocked] { border-color: var(--stop) }
+.head { display: grid; width: 100%; gap: .1rem; text-align: left; white-space: normal; border: none; background: none; border-radius: 10px; font-size: .9rem; padding: .6rem .75rem }
+.title, .role { padding-right: 3.9rem }
+.title { display: flex; gap: .5rem; font-weight: 600; line-height: 1.3 }
+.title span, .now { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden }
+.now, .meta { padding-left: 1.05rem }
+.now { font-size: .875rem }
+.none, .meta { color: var(--muted) }
+.none { font-style: italic }
+.meta { font-size: .78rem; display: flex; flex-wrap: wrap; column-gap: .65rem }
+.meta > span { white-space: nowrap }
+.meta b { font-weight: 600 }
+[data-look=blocked] .meta b, [data-look=failed] .meta b { color: var(--stop) }
+[data-look=lost] .meta b { color: var(--orange) }
+.head[aria-expanded=true] .title span, .head[aria-expanded=true] .now { display: block }
+.head:hover .title span { color: var(--blue) }
+.dot { flex: none; width: .55rem; height: .55rem; margin-top: .33rem; border-radius: 50%; border: 1.5px solid var(--muted) }
+[data-look=working] > .head .dot { background: var(--go); border-color: var(--go); animation: beat 2.4s ease-out infinite }
+[data-look=waiting] > .head .dot { border-color: var(--go) }
+[data-look=blocked] > .head .dot, [data-look=failed] > .head .dot { background: var(--stop); border-color: var(--stop) }
+[data-look=lost] > .head .dot { background: var(--orange); border-color: var(--orange) }
+[data-look=done] > .head .dot { background: var(--muted) }
+@keyframes beat { from { box-shadow: 0 0 0 0 color-mix(in srgb, var(--go) 55%, transparent) } 60%, to { box-shadow: 0 0 0 .4rem transparent } }
+.role { display: flex; align-items: center; gap: .35rem; font-size: .78rem; font-weight: 600; color: var(--lead) }
+.role small { font-weight: 400; color: var(--muted) }
+.role .icon { width: .85em; height: .85em }
+[data-leads] .role .icon { fill: currentColor }
+/* Finished: one line without a box. */
+.slim { background: none; border-color: transparent }
+.slim .head { display: flex; align-items: center; gap: .5rem; padding: .35rem 3.9rem .35rem .75rem; min-height: 2.2rem; color: var(--muted); font-size: .85rem }
+.slim .title { display: block; flex: 1; min-width: 0; padding: 0; font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.slim .head:hover .title { color: var(--ink) }
+.slim .dot { margin: 0 }
+.slim time, .slim b { font-size: .78rem; font-weight: 400; white-space: nowrap }
+.slim[data-look=failed] b { color: var(--stop) }
+.slim[data-look=lost] b { color: var(--orange) }
+.card.slim > .pill { top: .33rem; background: none }
+.team > li:has(> .slim) { --arm: 1.1rem; padding-top: .1rem }
+.roots > li:has(> .slim) + li:has(> .slim) { margin-top: -.6rem }
+.team > .rest { --arm: 1.1rem; padding-top: 0 }
+.rest .unfold { padding-left: .6rem }
+.found { animation: found 1.8s ease-out }
+@keyframes found { from { box-shadow: 0 0 0 3px var(--pink) } to { box-shadow: 0 0 0 3px transparent } }
+.empty { font-size: .85rem; color: var(--muted); padding: .45rem 0 0 .1rem }
+
+/* Whatever stands in one of these is copied by a tap. */
+.pill {
+  display: inline-flex; align-items: center; gap: .3rem; padding: .3rem .5rem;
+  font: 600 .78rem/1.2 var(--mono); color: var(--blue); background: var(--tint); border-color: transparent; position: relative;
+}
+.card > .pill { position: absolute; top: .5rem; right: .5rem }
+.pill::after { content: ""; position: absolute; inset: -.5rem }
+.pill .icon { opacity: .75 }
+.who { font: 600 .78rem/1.2 var(--mono); color: var(--blue); background: none; border: none; padding: .2rem .1rem; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px }
+
+.more { padding: .1rem .75rem .75rem 1.8rem; font-size: .875rem; display: grid; gap: .55rem }
+.detail { white-space: pre-line }
+.log { display: grid; gap: .35rem; border-top: 1px solid var(--line); padding-top: .55rem; font-size: .85rem }
+.log li { display: grid; grid-template-columns: 5.2em minmax(0, 1fr); gap: .5rem }
+.log time, .log small, .facts { color: var(--muted) }
+.log time { font-size: .92em }
+.log b { font-weight: 600; color: var(--blue); font-family: var(--mono); font-size: .92em }
+.log + .unfold { padding: .45rem 0; justify-self: start }
+#everything { margin-top: 1.5rem; border-top: 1px solid var(--line); padding-top: .4rem; max-width: 60rem }
+#everything .log { border: none; padding-top: 0 }
+.facts { font-size: .82rem }
+.ids { display: flex; flex-wrap: wrap; gap: .5rem }
+.ids button { display: inline-flex; align-items: center; gap: .35rem }
+
+.unfold { display: flex; align-items: center; gap: .35rem; background: none; border: none; padding: .55rem 0; text-align: left; white-space: normal; color: var(--muted) }
+.unfold .icon { transition: rotate .15s }
+.unfold[aria-expanded=true] .i-more { rotate: 90deg }
+.unfold:hover { color: var(--blue) }
+
+/* ---- releases */
+#releases { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; align-content: start }
+#releases > * { min-width: 0 }
+.release { background: var(--panel); border: 1px solid var(--line); border-radius: 13px; padding: .8rem .95rem .9rem; display: grid; grid-template-columns: minmax(0, 1fr); gap: .7rem; --tone: var(--blue) }
+.release[data-phase=live] { --tone: var(--go) }
+.release[data-phase=failed] { --tone: var(--stop); border-color: var(--stop) }
+.release[data-phase=planned] { --tone: var(--muted) }
+.release[data-phase=testing] { --tone: var(--yellow) }
+.release[data-phase=passed] { --tone: var(--go) }
+.release[data-phase=deploying] { --tone: var(--pink) }
+.top { display: flex; align-items: center; gap: .6rem }
+.top .unfold { flex: 1; min-width: 0; min-height: 2.2rem; padding: 0; gap: .5rem; font-size: .85rem }
+.top .unfold span { white-space: nowrap }
+.top + .what { margin-top: -.3rem }
+.release > .what { flex: none }
+.release > .what .unfold { padding: .4rem 0; min-height: 2.1rem }
+.top h2 { color: var(--ink); font-size: 1.5rem; letter-spacing: -.04em; line-height: 1.1 }
+.top b { color: var(--tone) }
+.steps { display: grid; grid-template-columns: repeat(5, 1fr); gap: 3px; font-size: .72rem; color: var(--muted) }
+.steps li { border-top: 4px solid var(--line); padding-top: .25rem }
+.steps li:first-child { border-top-left-radius: 3px }
+.steps .past { border-color: color-mix(in srgb, var(--tone) 45%, var(--line)) }
+.steps .here { border-color: var(--tone); color: var(--ink); font-weight: 600 }
+progress { display: block; width: 100%; height: 5px; border: none; appearance: none; background: var(--line); border-radius: 4px; overflow: hidden }
+progress::-webkit-progress-bar { background: var(--line) }
+progress::-webkit-progress-value { background: var(--tone); transition: width 1s linear }
+progress::-moz-progress-bar { background: var(--tone) }
+.usual, .tally { font-size: .82rem; color: var(--muted) }
+.usual { margin-top: -.35rem}
+.note { font-size: .9rem; white-space: pre-line }
+.release .empty { padding: 0 }
+.items { display: grid; font-size: .875rem }
+.items li { display: flex; align-items: baseline; gap: .5rem; padding: .42rem 0; border-top: 1px solid var(--line) }
+.items a { text-decoration: none }
+.items a:hover { color: var(--blue) }
+.items a b { font: 600 .8rem var(--mono); color: var(--blue) }
+.what { flex: 1; min-width: 0 }
+.items small { font-size: .78rem; color: var(--muted); white-space: nowrap }
+.items [data-state=ready] small, .items [data-state=merged] small { color: var(--go) }
+.mark { flex: none; width: .6rem; height: .6rem; border-radius: 50%; border: 1.5px solid var(--muted) }
+[data-state=working] .mark { border-color: var(--blue); background: linear-gradient(90deg, var(--blue) 50%, transparent 50%) }
+[data-state=ready] .mark, [data-state=merged] .mark, [data-state=live] .mark { background: var(--go); border-color: var(--go) }
+.tally + .items { margin-top: -.35rem }
+
+.history h2 { font-size: 1.02rem; letter-spacing: -.015em; padding: .4rem 0 0 }
+.history h3 { font-size: .78rem; font-weight: 600; color: var(--muted); padding: .7rem 0 .2rem }
+.history ol { border-top: 1px solid var(--line) }
+.history ol > li { border-bottom: 1px solid var(--line) }
+.row { display: flex; align-items: center }
+.row .unfold { flex: 1; min-width: 0; font-size: .875rem; color: var(--ink) }
+.row .unfold span { flex: 1; min-width: 0; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.row .unfold .icon, .row time { color: var(--muted) }
+.row time { font-size: .8rem }
+.row .pill { margin-left: .55rem; font-size: 0; gap: 0; padding: .35rem }
+.row .pill .icon { width: .85rem; height: .85rem }
+.inside { padding: 0 0 .7rem 1.2rem; display: grid; grid-template-columns: minmax(0, 1fr); gap: .5rem }
+.inside .items li:first-child { border-top: none }
+.inside .facts:empty { display: none }
+.history > button { margin-top: .8rem }
+
+#toast { position: fixed; left: 50%; bottom: 1.5rem; translate: -50% 0; width: auto; max-width: calc(100% - 2rem); padding: .6rem 1rem; border-radius: 9px; background: var(--ink); color: var(--bg); font-size: .9rem; opacity: 0; pointer-events: none; transition: opacity .15s }
+#toast.on { opacity: 1 }
+
+/* Room for both halves beside each other: from an unfolded phone (about 860 by 580) up. Each scrolls by itself. */
+@container page (min-width: 46rem) {
+  [data-releases] #halves { display: none }
+  [data-releases] main { display: grid; grid-template-columns: minmax(0, 1fr) clamp(18.5rem, 34%, 27rem); gap: 1.25rem }
+  [data-releases] #agents { display: block }
+  [data-releases] #releases { display: grid }
+  [data-releases] #filters p { display: block }
+}
+@container page (min-width: 70rem) {
+  [data-releases] main { gap: 2.25rem }
+}
+@container agents (min-width: 44rem) {
+  #machines > li:not(.jobs) { grid-template-columns: auto auto minmax(0, 1fr); gap: 0 .5rem; padding: .55rem .75rem .6rem; font-size: .85rem }
+  #machines > li:not(.jobs) > b { grid-column: 2 }
+  #machines li:not(.jobs) > span { text-align: right }
+  #machines > li > .icon { width: 1.25rem; height: 1.25rem }
+}
+@media (min-width: 48rem) {
+  body { display: grid; grid-template-columns: auto minmax(0, 1fr); height: 100dvh }
+  #side { position: static; width: 15.5rem; translate: none; visibility: visible; transition: none }
+  #veil { display: none }
+  #page { display: flex; flex-direction: column; min-height: 0 }
+  #page > * { flex: none; width: calc(100% - clamp(1.5rem, 4vw, 3rem)) }
+  #page > main { flex: 1; min-height: 0 }
+  main { padding: 0; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent }
+  [data-releases] main { overflow: hidden }
+  [data-releases] main > * { overflow: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; padding: 0 .3rem 3rem 0 }
+  #needs > * { display: flex; gap: .7rem; padding: .5rem .85rem }
+  #needs span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+  #needs b { flex: none }
+  [data-side=shut] #side { width: 3.9rem }
+  [data-side=shut] :is(.brand b, .name, #projects h2) { display: none }
+  [data-side=shut] .n { position: absolute; top: .3rem; right: .2rem; font-size: 0 }
+  [data-side=shut] .n.stuck::before { content: ""; width: .55rem; height: .55rem; border-radius: 50%; background: currentColor }
+}
+@media (max-height: 42rem) { header { padding: .35rem 0 } #needs:not(:empty) { margin-bottom: .6rem } #filters { padding: .6rem 0 .5rem } }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important } }

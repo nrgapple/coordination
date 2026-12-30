@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#282a36">
+  <title>Coordination</title>
+  <link rel="icon" href="/icon.svg?v={{v}}">
+  <link rel="stylesheet" href="/app.css?v={{v}}">
+  <script src="/app.js?v={{v}}" defer></script>
+</head>
+<body>
+  <aside id="side">
+    <p class="brand"><img src="/icon.svg?v={{v}}" alt="" width="30" height="30"><b>Coordination</b></p>
+    <nav id="projects" aria-label="Projects"></nav>
+  </aside>
+  <div id="veil"></div>
+  <div id="page">
+    <header>
+      <button id="menu" aria-controls="side" aria-label="Projects"></button>
+      <h1 id="name">Coordination</h1>
+      <span id="fresh" role="status"></span>
+      <button id="dots" popovertarget="extras" aria-label="More"></button>
+      <div id="extras" popover>{{home}}<form method="post" action="/sign-out"><button>Sign out</button></form></div>
+    </header>
+    <div id="needs"></div>
+    <nav id="halves" aria-label="Views">
+      <a data-half="agents">Agents <span id="busy"></span></a>
+      <a data-half="releases">Releases <span id="next"></span></a>
+    </nav>
+    <main>
+      <section id="agents" aria-label="Agents">
+        <ol id="machines" aria-label="Computers"></ol>
+        <div id="filters"></div>
+        <div id="tree"></div>
+        <div id="everything"></div>
+      </section>
+      <section id="releases" aria-label="Releases"></section>
+    </main>
+    <noscript>This page needs JavaScript.</noscript>
+  </div>
+  <div id="toast" role="status"></div>
+</body>
+</html>

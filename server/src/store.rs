@@ -1,0 +1,424 @@
+//! All reading and writing of the database.
+use crate::{Fault, log::tell};
+use deadpool_postgres::{Manager, ManagerConfig, Object, Pool, RecyclingMethod, Transaction};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::{
+    sync::atomic::{AtomicU64, Ordering::Relaxed},
+    time::{SystemTime, UNIX_EPOCH},
+};
+use tokio_postgres::{NoTls, types::ToSql};
+
+pub const PHASES: [&str; 7] = ["planned", "combining", "testing", "failed", "passed", "deploying", "live"];
+
+pub struct Store {
+    pool: Pool,
+    /// Counts changes, so that a page asking again can be told that nothing is new without a query.
+    rev: AtomicU64,
+    boot: u64,
+}
+
+pub fn hash(text: &str) -> Vec<u8> {
+    Sha256::digest(text.as_bytes()).to_vec()
+}
+pub fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+/// One line, no control characters, at most `max` characters.
+pub fn line(v: &Value, max: usize) -> Option<String> {
+    let s = v.as_str()?.split_whitespace().collect::<Vec<_>>().join(" ");
+    let cut: String = s.chars().take(max).collect();
+    if cut.is_empty() { None } else if cut.len() < s.len() { Some(cut.trim_end().to_string() + "…") } else { Some(cut) }
+}
+/// A project goes by the name of its repository: hill-farm.
+pub fn slug(v: &Value) -> Option<String> {
+    let s = v.as_str()?.trim().to_lowercase().replace(' ', "-");
+    (!s.is_empty() && s.len() <= 80 && s.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c))).then_some(s)
+}
+fn number(v: &Value) -> Option<i32> {
+    v.as_i64().and_then(|n| i32::try_from(n).ok()).filter(|n| *n > 0)
+}
+fn numbers(v: &Value) -> Vec<i32> {
+    v.as_array().into_iter().flatten().filter_map(number).take(20).collect()
+}
+
+/// An item of a release as others hand it in.
+struct Item {
+    issue: Option<i32>,
+    title: String,
+}
+impl Item {
+    /// Which row of a release is the same thing.
+    fn same(&self) -> &'static str {
+        if self.issue.is_some() { "(project, release, issue) where issue is not null" } else { "(project, release, title) where issue is null" }
+    }
+}
+fn items(v: &Value) -> Vec<Item> {
+    v.as_array().into_iter().flatten().take(200).filter_map(|i| {
+        let issue = number(&i["issue"]);
+        let title = line(&i["title"], 200).or_else(|| issue.map(|n| format!("Issue {n}")))?;
+        Some(Item { issue, title })
+    }).collect()
+}
+
+const PUT_ITEM: &str = "insert into items (project, release, issue, title, state, agent) values ($1, $2, $3, $4, $5, $6)";
+
+impl Store {
+    pub async fn open(config: &str) -> Result<Store, Fault> {
+        let manager = Manager::from_config(config.parse()?, NoTls, ManagerConfig { recycling_method: RecyclingMethod::Fast });
+        let pool = Pool::builder(manager).max_size(4).build()?;
+        pool.get().await?.batch_execute(include_str!("schema.sql")).await?;
+        let boot = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
+        Ok(Store { pool, rev: AtomicU64::new(0), boot })
+    }
+    async fn db(&self) -> Result<Object, Fault> {
+        Ok(self.pool.get().await?)
+    }
+    pub fn tag(&self) -> String {
+        format!("\"{:x}-{:x}\"", self.boot, self.rev.load(Relaxed))
+    }
+    fn changed(&self) {
+        self.rev.fetch_add(1, Relaxed);
+    }
+    pub async fn ping(&self) -> Result<(), Fault> {
+        self.db().await?.simple_query("select 1").await?;
+        Ok(())
+    }
+
+    pub async fn issue(&self, kind: &str, token: &str, seconds: f64) -> Result<(), Fault> {
+        let db = self.db().await?;
+        db.execute("delete from passes where expires < now()", &[]).await?;
+        db.execute("insert into passes values ($1, $2, now() + make_interval(secs => $3))", &[&hash(token), &kind, &seconds]).await?;
+        if kind == "session" { self.write("owner", "door", "owner", &json!({"signed": "in"})).await } else { Ok(()) }
+    }
+    pub async fn pass(&self, kind: &str, token: &str) -> Result<bool, Fault> {
+        let q = "select 1 from passes where hash = $1 and kind = $2 and expires > now()";
+        Ok(self.db().await?.query_opt(q, &[&hash(token), &kind]).await?.is_some())
+    }
+    pub async fn spend(&self, code: &str) -> Result<bool, Fault> {
+        let q = "delete from passes where hash = $1 and kind = 'code' and expires > now()";
+        Ok(self.db().await?.execute(q, &[&hash(code)]).await? == 1)
+    }
+    pub async fn revoke(&self, token: &str) -> Result<(), Fault> {
+        if self.db().await?.execute("delete from passes where hash = $1", &[&hash(token)]).await? == 1 {
+            self.write("owner", "door", "owner", &json!({"signed": "out"})).await?;
+        }
+        Ok(())
+    }
+    pub async fn machine(&self, key: &str) -> Result<Option<String>, Fault> {
+        let row = self.db().await?.query_opt("select id from machines where key = $1", &[&hash(key)]).await?;
+        Ok(row.map(|r| r.get(0)))
+    }
+    /// Adds a computer, or gives one that is known a new key.
+    pub async fn set_key(&self, id: &str, name: Option<&str>, kind: Option<&str>, key: &str) -> Result<(), Fault> {
+        self.db().await?.execute(
+            "insert into machines (id, name, kind, key, sort) values ($1, coalesce($2, $1), coalesce($3, 'laptop'), $4, (select count(*) from machines))
+             on conflict (id) do update set key = excluded.key, name = coalesce($2, machines.name), kind = coalesce($3, machines.kind)",
+            &[&id, &name, &kind, &hash(key)]).await?;
+        self.write("server", "computer", id, &json!({"key": "new"})).await
+    }
+    pub async fn machines(&self) -> Result<Vec<String>, Fault> {
+        Ok(self.db().await?.query("select id from machines order by sort, id", &[]).await?.iter().map(|r| r.get(0)).collect())
+    }
+    pub async fn project_of(&self, id: &str) -> Result<Option<String>, Fault> {
+        Ok(self.db().await?.query_opt("select project from agents where id = $1", &[&id]).await?.and_then(|r| r.get(0)))
+    }
+
+    /// One look at a computer. It lists all threads it saw, so one that is missing has stopped.
+    pub async fn watch(&self, machine: &str, seen: &Value) -> Result<(), Fault> {
+        let mut db = self.db().await?;
+        let tx = db.transaction().await?;
+        by(&tx, machine).await?;
+        tx.execute(
+            "insert into log (who, kind, thing, name, was, now) select id, 'computer', id, name, jsonb_build_object('heard', seen), jsonb_build_object('heard', now())
+             from machines where id = $1 and seen < now() - interval '150 seconds'", &[&machine]).await?;
+        let jobs = json!(seen["jobs"].as_array().into_iter().flatten().take(12).filter_map(|j| line(j, 120)).collect::<Vec<_>>());
+        tx.execute(
+            "update machines set seen = now(), load = $2, jobs = $3, env = coalesce($4, env) where id = $1",
+            &[&machine, &(seen["load"].as_f64().map(|l| l as f32)), &jobs, &seen["env"].as_str()],
+        ).await?;
+        for (key, p) in seen["projects"].as_object().into_iter().flatten().take(200) {
+            let Some(key) = slug(&json!(key)) else { continue };
+            listed(&tx, &key).await?;
+            // Two computers may call the same project differently. The first one's name stays.
+            if let Some(name) = line(&p["name"], 80) {
+                tx.execute(
+                    "update projects set name = $2, icon = $3, repo = $4, machine = $5
+                     where key = $1 and (machine is null or machine = $5) and (name, icon, repo, machine) is distinct from ($2, $3, $4, $5)",
+                    &[&key, &name, &line(&p["icon"], 16), &line(&p["repo"], 140), &machine]).await?;
+            }
+        }
+        if let Some(threads) = seen["threads"].as_array() {
+            let mut ids = vec![];
+            for t in threads.iter().take(400) {
+                let Some(id) = t["id"].as_str().filter(|i| i.len() < 400) else { continue };
+                let (began, started, changed) = (t["began"].as_f64(), t["started"].as_f64(), t["changed"].as_f64());
+                let project = slug(&t["project"]);
+                if let Some(project) = &project {
+                    listed(&tx, project).await?;
+                }
+                // T3 keeps no title of what is deleted. The board remembers it.
+                let (title, how) = (line(&t["title"], 160), t["how"].as_str());
+                let row: [&(dyn ToSql + Sync); 13] = [&id, &machine, &t["parent"].as_str(), &title, &(t["native"] == true), &t["model"].as_str().unwrap_or(""),
+                    &t["state"].as_str().unwrap_or("idle"), &began, &started, &changed, &project, &t["closed"].as_f64(), &how];
+                // An upsert would use up a number every time it finds the thread already there.
+                if title.is_some() || how.is_none() {
+                    tx.execute(
+                        "insert into agents (id, machine, parent, title, native, model, state, began, started, changed, project, closed, how)
+                         select $1, $2, $3, coalesce($4, ''), $5, $6, $7, to_timestamp($8), coalesce(to_timestamp($9), now()), coalesce(to_timestamp($10), now()), $11, to_timestamp($12), $13
+                         where not exists (select 1 from agents where id = $1)", &row).await?;
+                }
+                // A new turn after "blocked" or "done" means somebody has answered.
+                tx.execute(
+                    "update agents set machine = $2, parent = $3, title = coalesce($4, title), native = $5, model = $6, state = $7, began = to_timestamp($8),
+                       started = coalesce(to_timestamp($9), started), changed = coalesce(to_timestamp($10), now()), project = coalesce($11, project),
+                       closed = to_timestamp($12), how = $13, flag = case when to_timestamp($8) > said or $12::float8 is not null then null else flag end
+                     where id = $1 and (machine, parent, title, native, model, state, began, changed, project, closed)
+                       is distinct from ($2, $3, coalesce($4, title), $5, $6, $7, to_timestamp($8), to_timestamp($10), coalesce($11, project), to_timestamp($12))",
+                    &row).await?;
+                ids.push(id);
+            }
+            tx.execute("update agents set state = 'idle', changed = now() where machine = $1 and state = 'working' and id <> all($2)", &[&machine, &ids]).await?;
+        }
+        for (key, seen) in seen["releases"].as_object().into_iter().flatten() {
+            let Some(project) = slug(&json!(key)) else { continue };
+            listed(&tx, &project).await?;
+            if seen["titles"].is_object() {
+                remember(&tx, &format!("titles:{project}"), &seen["titles"].to_string()).await?;
+            }
+            self.watch_release(&tx, &project, seen).await?;
+            entitle(&tx, &project).await?;
+        }
+        tx.commit().await?;
+        self.changed();
+        Ok(())
+    }
+
+    async fn watch_release(&self, tx: &Transaction<'_>, project: &str, seen: &Value) -> Result<(), Fault> {
+        let mut fresh = false;
+        for live in seen["live"].as_array().into_iter().flatten() {
+            let Some(version) = number(&live["version"]) else { continue };
+            let known = tx.query_opt("select phase from releases where project = $1 and version = $2", &[&project, &version]).await?;
+            if known.is_some_and(|r| r.get::<_, String>(0) == "live") {
+                continue;
+            }
+            let (at, checks, published) = (live["at"].as_f64(), number(&live["checks"]), live["publish"].as_f64().unwrap_or(0.) / 1000.);
+            for (phase, before) in [("deploying", published), ("live", 0.)] {
+                tx.execute(
+                    "insert into releases (project, version, phase, since, sha, live_at, checks) values ($1, $2, $3, to_timestamp($4::float8 - $5::float8), $6, to_timestamp($4), $7)
+                     on conflict (project, version) do update set phase = excluded.phase, since = excluded.since, sha = excluded.sha, live_at = excluded.live_at, checks = excluded.checks",
+                    &[&project, &version, &phase, &at, &before, &live["sha"].as_str(), &checks]).await?;
+            }
+            self.settle(tx, project, version, &items(&live["items"]), "live").await?;
+            fresh = true;
+        }
+        let next = if fresh { carry(tx, project).await? } else { next(tx, project).await? };
+        for ready in items(&seen["ready"]) {
+            tx.execute(&format!("{PUT_ITEM} on conflict do nothing"), &[&project, &next, &ready.issue, &ready.title, &"ready", &None::<i32>]).await?;
+        }
+        // The phase follows git and the running checks, but only when these change. In between the coordinator's word counts.
+        let candidate = &seen["candidate"];
+        let phase = candidate["phase"].as_str().filter(|p| PHASES.contains(p)).unwrap_or("planned");
+        let sha = candidate["sha"].as_str();
+        let key = format!("candidate:{project}");
+        let mark = format!("{next} {phase} {}", sha.unwrap_or("-"));
+        let last = tx.query_opt("select value from meta where key = $1", &[&key]).await?.map(|r| r.get::<_, String>(0));
+        if last.as_ref() != Some(&mark) {
+            remember(tx, &key, &mark).await?;
+            step(tx, project, next, phase, sha, candidate["at"].as_f64()).await?;
+        }
+        self.settle(tx, project, next, &items(&candidate["items"]), "merged").await
+    }
+
+    /// What git says is in a release is in it, and nothing else is.
+    async fn settle(&self, tx: &Transaction<'_>, project: &str, version: i32, found: &[Item], state: &str) -> Result<(), Fault> {
+        let mut ids = vec![];
+        for i in found {
+            let q = format!("{PUT_ITEM} on conflict {} do update set state = excluded.state, title = excluded.title returning id", i.same());
+            ids.push(tx.query_one(&q, &[&project, &version, &i.issue, &i.title, &state, &None::<i32>]).await?.get::<_, i64>(0));
+        }
+        tx.execute("update items set state = 'planned' where project = $1 and release = $2 and state = 'merged' and id <> all($3)", &[&project, &version, &ids]).await?;
+        Ok(())
+    }
+
+    /// What an agent says it is doing. Returns its number.
+    pub async fn now(&self, machine: &str, id: &str, project: Option<&str>, a: &Value) -> Result<i32, Fault> {
+        let text = line(&a["text"], 160).unwrap_or_default();
+        let detail = a["detail"].as_str().map(|d| d.trim().chars().take(1200).collect::<String>());
+        let flag = a["state"].as_str().filter(|s| ["blocked", "done"].contains(s));
+        let issues = numbers(&a["issues"]);
+        let project = project.and_then(|p| slug(&json!(p)));
+        let mut db = self.db().await?;
+        let tx = db.transaction().await?;
+        by(&tx, machine).await?;
+        if let Some(project) = &project {
+            listed(&tx, project).await?;
+        }
+        tx.execute("insert into agents (id, machine, state, project, began) select $1, $2, 'working', $3, now() where not exists (select 1 from agents where id = $1)", &[&id, &machine, &project]).await?;
+        by(&tx, &tx.query_one("select 'A' || n from agents where id = $1", &[&id]).await?.get::<_, String>(0)).await?;
+        let n: i32 = tx.query_one(
+            "update agents set now = $2, detail = $3, flag = $4, uses = (select id from machines where id = $5 and id <> agents.machine),
+               issues = case when $6::int[] = '{}' then issues else $6 end, said = now(), project = coalesce(project, $7)
+             where id = $1 returning n",
+            &[&id, &text, &detail, &flag, &a["on"].as_str(), &issues, &project],
+        ).await?.get(0);
+        // Several agents may each be in charge of something. Whoever takes a thing over takes it from the one before.
+        let leads = match &a["coordinator"] {
+            Value::Bool(true) => Some("releases".to_string()),
+            Value::Bool(false) => Some(String::new()),
+            v => v.as_str().map(|_| line(v, 60).unwrap_or_default()),
+        };
+        if let Some(leads) = leads {
+            tx.execute("update agents set leads = null where lower(leads) = lower($2) and project is not distinct from (select project from agents where n = $1)", &[&n, &leads]).await?;
+            tx.execute("update agents set leads = nullif($2, '') where n = $1", &[&n, &leads]).await?;
+        }
+        tx.commit().await?;
+        self.changed();
+        Ok(n)
+    }
+
+    /// Plans a release or moves it on. Err is for the agent to read.
+    pub async fn release(&self, id: Option<&str>, project: &str, a: &Value) -> Result<Result<i32, String>, Fault> {
+        let mut db = self.db().await?;
+        let tx = db.transaction().await?;
+        if tx.query_opt("select 1 from projects where key = $1", &[&project]).await?.is_none() {
+            return Ok(Err(format!("There is no project {project}.")));
+        }
+        if let Some(who) = tx.query_opt("select 'A' || n from agents where id = $1", &[&id]).await? {
+            by(&tx, &who.get::<_, String>(0)).await?;
+        }
+        let next = next(&tx, project).await?;
+        let version = number(&a["version"]).unwrap_or(next);
+        // A project that begins here may be at any version already.
+        let begun = tx.query_opt("select 1 from releases where project = $1 and phase = 'live' limit 1", &[&project]).await?.is_some();
+        if begun && version > next + 5 {
+            return Ok(Err(format!("v{version} is far off. The next release is v{next}.")));
+        }
+        tx.execute("insert into releases (project, version) values ($1, $2) on conflict do nothing", &[&project, &version]).await?;
+        let live = tx.query_one("select phase = 'live' from releases where project = $1 and version = $2", &[&project, &version]).await?.get::<_, bool>(0);
+        if live && (a["add"].is_array() || a["drop"].is_array() || a["phase"].is_string()) {
+            return Ok(Err(format!("v{version} is already live. The next release is v{next}.")));
+        }
+        // Whoever is in charge plans for others. Anybody else means itself.
+        let caller = match id {
+            Some(id) => tx.query_opt("select n from agents where id = $1 and leads is null", &[&id]).await?.map(|r| r.get::<_, i32>(0)),
+            None => None,
+        };
+        for raw in a["add"].as_array().into_iter().flatten() {
+            let Some(i) = items(&json!([raw])).pop() else { return Ok(Err("Each item needs an issue number or a title.".into())) };
+            let state = raw["state"].as_str().filter(|s| ["planned", "working", "ready"].contains(s)).unwrap_or("planned");
+            let by = raw["by"].as_str().and_then(|b| b.trim_start_matches(['A', 'a']).parse::<i32>().ok());
+            let by = match by {
+                Some(n) if tx.query_opt("select 1 from agents where n = $1", &[&n]).await?.is_some() => Some(n),
+                Some(n) => return Ok(Err(format!("There is no A{n}."))),
+                None => caller,
+            };
+            // Something planned for one release and then for another has moved.
+            tx.execute("delete from items i using releases r where r.project = $1 and i.project = $1 and r.version = i.release and r.phase <> 'live' and i.release <> $2
+                          and (i.issue = $3 or ($3::int is null and i.title = $4))",
+                &[&project, &version, &i.issue, &i.title]).await?;
+            let q = format!("{PUT_ITEM} on conflict {} do update set agent = coalesce(excluded.agent, items.agent),
+                state = case when items.state = 'merged' then items.state else excluded.state end,
+                title = case when excluded.title like 'Issue %' then items.title else excluded.title end", i.same());
+            tx.execute(&q, &[&project, &version, &i.issue, &i.title, &state, &by]).await?;
+        }
+        tx.execute("delete from items where project = $1 and release = $2 and issue = any($3)", &[&project, &version, &numbers(&a["drop"])]).await?;
+        if a["note"].is_string() {
+            tx.execute("update releases set note = $3 where project = $1 and version = $2", &[&project, &version, &line(&a["note"], 300)]).await?;
+        }
+        if let Some(phase) = a["phase"].as_str() {
+            if !PHASES.contains(&phase) {
+                return Ok(Err(format!("Phase is one of {}.", PHASES.join(", "))));
+            }
+            if phase == "live" && tx.query_opt("select 1 from meta where key = 'candidate:' || $1", &[&project]).await?.is_some() {
+                return Ok(Err("Live is recorded by itself when it is published.".into()));
+            }
+            step(&tx, project, version, phase, None, None).await?;
+            if phase == "live" {
+                tx.execute("update releases set live_at = now() where project = $1 and version = $2", &[&project, &version]).await?;
+                tx.execute("update items set state = 'live' where project = $1 and release = $2", &[&project, &version]).await?;
+                carry(&tx, project).await?;
+            }
+        }
+        entitle(&tx, project).await?;
+        tx.commit().await?;
+        self.changed();
+        Ok(Ok(version))
+    }
+
+    /// What happened, the latest first: of one agent (A12), one release (v154) of a project, a project, or everywhere.
+    pub async fn log(&self, project: Option<&str>, thing: Option<&str>, before: Option<i64>, most: i64) -> Result<Vec<Value>, Fault> {
+        let rows = self.db().await?.query(
+            "select jsonb_build_object('id', id, 'at', extract(epoch from at)::bigint, 'utc', to_char(at at time zone 'UTC', 'YYYY-MM-DD HH24:MI:SS'), 'who', who, 'project', project, 'kind', kind, 'thing', thing, 'name', name, 'was', was, 'now', now)
+             from log where ($1::text is null or project = $1 or (kind = 'agent' and thing = $2)) and ($3::bigint is null or id < $3)
+               and ($2::text is null or thing = $2 or (kind = 'item' and 'v' || (was ->> 'release') = $2))
+             order by id desc limit $4", &[&project, &thing, &before, &most]).await?;
+        // In words, for the page and for agents. What it was and is now stays in the table.
+        Ok(rows.iter().filter_map(|r| {
+            let e: Value = r.get(0);
+            Some(json!({"id": e["id"], "at": e["at"], "utc": e["utc"], "who": e["who"], "project": e["project"], "thing": e["thing"], "kind": e["kind"], "name": e["name"], "text": tell(&e)?}))
+        }).collect())
+    }
+    /// What no trigger sees.
+    async fn write(&self, who: &str, kind: &str, thing: &str, now: &Value) -> Result<(), Fault> {
+        self.db().await?.execute("insert into log (who, kind, thing, now) values ($1, $2, $3, $4)", &[&who, &kind, &thing, now]).await?;
+        Ok(())
+    }
+
+    pub async fn state(&self) -> Result<Value, Fault> {
+        Ok(self.db().await?.query_one(include_str!("state.sql"), &[]).await?.get(0))
+    }
+}
+
+/// A project that is new to the board, called after its key until a computer tells its name.
+async fn listed(tx: &Transaction<'_>, key: &str) -> Result<(), Fault> {
+    let name: Vec<_> = key.split(['-', '_']).filter(|w| !w.is_empty()).map(|w| w[..1].to_uppercase() + &w[1..]).collect();
+    tx.execute("insert into projects (key, name) values ($1, $2) on conflict do nothing", &[&key, &name.join(" ")]).await?;
+    Ok(())
+}
+
+/// Who the log names for what this transaction changes.
+async fn by(tx: &Transaction<'_>, who: &str) -> Result<(), Fault> {
+    tx.execute("select set_config('board.who', $1, true)", &[&who]).await?;
+    Ok(())
+}
+
+async fn remember(tx: &Transaction<'_>, key: &str, value: &str) -> Result<(), Fault> {
+    tx.execute("insert into meta values ($1, $2) on conflict (key) do update set value = excluded.value", &[&key, &value]).await?;
+    Ok(())
+}
+
+/// Issues are called what GitHub calls them. The watcher on the release host asks there.
+async fn entitle(tx: &Transaction<'_>, project: &str) -> Result<(), Fault> {
+    tx.execute(
+        "update items i set title = left(t.value, 200) from meta m, jsonb_each_text(m.value::jsonb) t
+         where m.key = 'titles:' || $1 and i.project = $1 and i.issue = t.key::int and i.title <> left(t.value, 200)", &[&project]).await?;
+    Ok(())
+}
+
+/// Versions count up by one, so the next one is known before it exists.
+async fn next(tx: &Transaction<'_>, project: &str) -> Result<i32, Fault> {
+    let next: i32 = tx.query_one("select coalesce(max(version), 0) + 1 from releases where project = $1 and phase = 'live'", &[&project]).await?.get(0);
+    tx.execute("insert into releases (project, version) values ($1, $2) on conflict do nothing", &[&project, &next]).await?;
+    Ok(next)
+}
+
+/// After a release went live: whatever was planned for it or an earlier one and is not in it waits for the next.
+async fn carry(tx: &Transaction<'_>, project: &str) -> Result<i32, Fault> {
+    let next = next(tx, project).await?;
+    tx.execute(
+        "update items i set release = $2, state = 'planned' where project = $1 and release < $2 and state <> 'live' and not exists
+           (select 1 from items j where j.project = $1 and j.release = $2 and (j.issue = i.issue or j.title = i.title))
+           and not exists (select 1 from items j where j.project = $1 and j.release < $2 and j.state <> 'live' and j.id > i.id and (j.issue = i.issue or j.title = i.title))",
+        &[&project, &next]).await?;
+    tx.execute("delete from items where project = $1 and release < $2 and state <> 'live'", &[&project, &next]).await?;
+    tx.execute("delete from releases where project = $1 and version < $2 and phase <> 'live'", &[&project, &next]).await?;
+    Ok(next)
+}
+
+async fn step(tx: &Transaction<'_>, project: &str, version: i32, phase: &str, sha: Option<&str>, at: Option<f64>) -> Result<(), Fault> {
+    tx.execute(
+        "update releases set phase = $3, sha = coalesce($4, sha), since = coalesce(to_timestamp($5), now()) where project = $1 and version = $2 and (phase <> $3 or $4 is distinct from sha)",
+        &[&project, &version, &phase, &sha, &at]).await?;
+    Ok(())
+}

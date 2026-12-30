@@ -1,0 +1,3 @@
+# Pure Rust all the way down, so the linker that comes with the toolchain is enough for the server.
+[target.x86_64-unknown-linux-musl]
+linker = "rust-lld"

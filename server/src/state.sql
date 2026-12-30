@@ -1,0 +1,25 @@
+-- Everything the page and the board tool show, as one JSON document. Times are Unix seconds.
+with shown as (
+  select a.* from agents a
+  where a.state = 'working' or a.changed > now() - interval '24 hours' or a.flag = 'blocked'
+     or (a.leads is not null and a.changed > now() - interval '7 days')
+     or a.id in (select parent from agents where state = 'working' or changed > now() - interval '24 hours')
+  order by a.state = 'working' or a.flag is not distinct from 'blocked' desc, a.changed desc limit 400
+)
+select jsonb_build_object(
+  'now', extract(epoch from now())::bigint,
+  'machines', coalesce((select jsonb_agg(jsonb_build_object('id', id, 'name', name, 'kind', kind, 'env', env,
+      'seen', extract(epoch from seen)::bigint, 'load', load, 'jobs', jobs) order by sort, id) from machines), '[]'),
+  'projects', coalesce((select jsonb_agg(jsonb_strip_nulls(jsonb_build_object('key', key, 'name', name, 'icon', icon, 'repo', repo)) order by lower(name))
+      from projects where key in (select project from shown union select project from releases)), '[]'),
+  'agents', coalesce((select jsonb_agg(jsonb_strip_nulls(jsonb_build_object('n', n, 'id', id, 'project', project, 'machine', machine, 'parent', parent,
+      'title', title, 'native', native, 'model', model, 'state', state, 'flag', flag, 'leads', leads, 'now', now, 'detail', detail, 'uses', uses,
+      'issues', to_jsonb(issues), 'began', extract(epoch from began)::bigint, 'started', extract(epoch from started)::bigint,
+      'changed', extract(epoch from changed)::bigint, 'said', extract(epoch from said)::bigint,
+      'closed', extract(epoch from closed)::bigint, 'how', how)) order by n) from shown s), '[]'),
+  'releases', coalesce((select jsonb_agg(jsonb_strip_nulls(jsonb_build_object('project', project, 'version', version, 'phase', phase,
+      'since', extract(epoch from since)::bigint, 'note', note, 'sha', left(sha, 10), 'live_at', extract(epoch from live_at)::bigint, 'checks', checks,
+      'items', coalesce((select jsonb_agg(jsonb_strip_nulls(jsonb_build_object('issue', issue, 'title', title, 'state', state, 'agent', agent)) order by id)
+                         from items i where i.project = r.project and i.release = r.version), '[]'))) order by project, version desc)
+      from (select *, row_number() over (partition by project order by version desc) as place from releases) r where place <= 60), '[]')
+)

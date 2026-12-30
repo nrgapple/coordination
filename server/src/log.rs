@@ -1,0 +1,70 @@
+//! Says in plain words what an entry of the log means.
+use serde_json::Value;
+
+fn word(v: &Value) -> &str {
+    v.as_str().unwrap_or("")
+}
+
+/// None for what is of no interest by itself, such as an agent's turn that began while it was already working.
+pub fn tell(e: &Value) -> Option<String> {
+    let (was, now, name) = (&e["was"], &e["now"], word(&e["name"]));
+    let changed = |key: &str| now.get(key).is_some();
+    let mut said: Vec<String> = vec![];
+    match (word(&e["kind"]), now.is_null(), was.is_null()) {
+        ("agent", _, true) => said.push("Started".into()),
+        ("agent", ..) => {
+            if changed("closed") {
+                said.push(match word(&now["how"]) { "deleted" => "Deleted in T3", "archived" => "Archived in T3", _ => "Back from the archive" }.into());
+            } else if changed("state") {
+                said.push(match word(&now["state"]) { "working" => "Started working", "failed" => "Its turn failed", "stopped" => "Was stopped", _ => "Finished its turn" }.into());
+            }
+            if let Some(leads) = now.get("leads") {
+                said.push(leads.as_str().map_or_else(|| format!("No longer in charge of {}", word(&was["leads"])), |l| format!("In charge of {l}")));
+            }
+            match word(&now["flag"]) {
+                "blocked" => said.push("Is stuck".into()),
+                "done" => said.push("Is done".into()),
+                _ => {}
+            }
+            if let Some(text) = now["now"].as_str() {
+                said.push(format!("“{text}”"));
+            }
+            if changed("title") && !word(&was["title"]).is_empty() {
+                said.push(format!("Renamed from “{}”", word(&was["title"])));
+            }
+            if let Some(machine) = was["machine"].as_str() {
+                said.push(format!("Moved from {machine} to {}", word(&now["machine"])));
+            }
+        }
+        ("release", true, _) => said.push("Taken off the board, nothing was in it".into()),
+        ("release", ..) => {
+            if let Some(phase) = now["phase"].as_str() {
+                said.push(match phase { "planned" => "Planned", "combining" => "Being combined", "testing" => "In testing", "failed" => "Checks failed",
+                    "passed" => "Checks passed", "deploying" => "Deploying", _ => "Live" }.into());
+            }
+            if let Some(sha) = now["sha"].as_str() {
+                said.push(format!("commit {}", sha.get(..10).unwrap_or(sha)));
+            }
+            if let Some(note) = now["note"].as_str() {
+                said.push(format!("Note: {note}"));
+            }
+        }
+        ("item", true, _) => said.push(format!("Taken out: {name}")),
+        ("item", _, true) => said.push(format!("Added: {name} ({})", word(&now["state"]))),
+        ("item", ..) => {
+            if changed("release") {
+                said.push(format!("{name} moved from v{} to v{}", was["release"], now["release"]));
+            } else if let Some(state) = now["state"].as_str() {
+                said.push(format!("{name}: {state}"));
+            }
+        }
+        ("project", _, true) => said.push(format!("New project: {name}")),
+        ("project", ..) if changed("name") => said.push(format!("Project {} is called {name}", word(&e["thing"]))),
+        ("computer", _, true) if changed("name") => said.push(format!("New computer: {name}")),
+        ("computer", ..) if changed("key") => said.push(format!("New key for {}", word(&e["thing"]))),
+        ("computer", ..) if changed("heard") => said.push(format!("{name} reports again")),
+        ("door", ..) => said.push(format!("Signed {}", word(&now["signed"]))),
+        _ => {}
+    }
+    (!said.is_empty()).then(|| said.join(". "))
+}

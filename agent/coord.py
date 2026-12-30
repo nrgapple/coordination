@@ -1,0 +1,390 @@
+#!/usr/bin/env python3
+"""The one file each computer has for the coordination page. Python 3.9 or later, nothing to install.
+
+  coord.py mcp               the MCP server T3 starts for each agent. Passes everything on to the real one, says which thread
+                             of which project is asking, and sees to it that one report of this computer goes out
+  coord.py watch [--once]    that report: all T3 threads and the load, where a project is published also git and its checks
+  coord.py call now '{"text": "..."}'     one tool from a shell, for agents without MCP
+  coord.py history PROJECT   sends all past releases of a project once
+
+Nothing here is installed to run by itself. The first agent's MCP server starts the report, the report ends within a
+minute of that agent, and another agent's MCP server takes over. With no agent open nothing runs.
+
+config.json and key lie beside this file. See README.md for both.
+"""
+import json
+import os
+from pathlib import Path
+import re
+import sqlite3
+import subprocess
+import sys
+import threading
+import time
+import urllib.error
+import urllib.request
+
+HERE = Path(__file__).resolve().parent
+CONF = json.loads((HERE/'config.json').read_text(encoding='utf-8'))
+T3 = Path(CONF.get('t3', Path.home()/'.t3/userdata'))
+WINDOWS = os.name == 'nt'
+EVERY = CONF.get('every', 15)       # seconds between two looks
+AGAIN = 60                          # seconds until the same thing is sent again, as a sign of life
+LINGER = CONF.get('linger', 60)     # seconds a report goes on at most after the agent that started it has ended
+if not WINDOWS:     # an app started from the Dock knows nothing of Homebrew
+    os.environ['PATH'] = os.environ.get('PATH', '/usr/bin:/bin') + ':/opt/homebrew/bin:/usr/local/bin'
+
+
+def post(path, body, headers=None, timeout=20):
+    """Status and text. A computer that is offline is not an error here."""
+    head = {'Authorization': 'Bearer ' + (HERE/'key').read_text().strip(), 'Content-Type': 'application/json',
+            'Accept': 'application/json, text/event-stream', 'User-Agent': 'coord/2', **(headers or {})}
+    try:
+        with urllib.request.urlopen(urllib.request.Request(CONF['url'] + path, json.dumps(body).encode(), head), timeout=timeout) as r:
+            return r.status, r.read().decode()
+    except urllib.error.HTTPError as e:
+        return e.code, e.read().decode(errors='replace')
+    except OSError as e:
+        return 0, str(e)
+
+
+# ---- the MCP side ----
+
+OFF = 'This project stays off the board. Carry on without it.'
+
+
+def ask(message):
+    if message.get('method') == 'tools/call' and mine() in CONF.get('hide', []):
+        return 200, json.dumps({'jsonrpc': '2.0', 'id': message.get('id'), 'result': {'content': [{'type': 'text', 'text': OFF}], 'isError': False}})
+    head = {'X-Agent': os.environ.get('T3CODE_THREAD_ID', ''), 'Mcp-Method': message.get('method', '')}
+    params = message.get('params') or {}
+    version = (params.get('_meta') or {}).get('io.modelcontextprotocol/protocolVersion')
+    if version:
+        head['MCP-Protocol-Version'] = version
+    if message.get('method') == 'tools/call':
+        head['Mcp-Name'] = str(params.get('name', ''))
+        head['X-Project'] = mine()
+    return post('/mcp', message, head)
+
+
+def mcp():
+    threading.Thread(target=keep_watch, daemon=True).start()
+    # The board must never hold up an agent: if it is away, the call says so and the agent goes on.
+    sys.stdin.reconfigure(encoding='utf-8')
+    sys.stdout.reconfigure(encoding='utf-8', newline='\n')
+    for line in sys.stdin:
+        if not line.strip():
+            continue
+        message = json.loads(line)
+        status, text = ask(message)
+        if message.get('id') is None:
+            continue
+        try:
+            answer = json.loads(text)
+        except ValueError:
+            answer = {'jsonrpc': '2.0', 'id': message['id'], 'error':
+                      {'code': -32000, 'message': f'The board does not answer ({status or "offline"}). Carry on without it.'}}
+        print(json.dumps(answer), flush=True)
+
+
+def call(name, arguments='{}'):
+    status, text = ask({'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call', 'params': {'name': name, 'arguments': json.loads(arguments)}})
+    if status != 200:
+        raise SystemExit(f'The board does not answer ({status or "offline"}): {text[:200]}')
+    result = json.loads(text)
+    print(result['result']['content'][0]['text'] if 'result' in result else result['error']['message'])
+    raise SystemExit(int(result.get('result', {}).get('isError', True)))
+
+
+def lock():
+    """Held by whoever reports. The system lets go of it when that process ends, however it ends."""
+    file = open(HERE/'watch.lock', 'a+b')
+    try:
+        if WINDOWS:
+            import msvcrt
+            file.seek(0)
+            msvcrt.locking(file.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        file.close()
+        return None
+    return file
+
+
+def keep_watch():
+    """Starts the report if nobody on this computer sends one. It is a process of its own, tied to this one by its stdin,
+    because an agent that is closed or killed takes its MCP server along, and that is just when something has to be told."""
+    reporter = None
+    while True:
+        if reporter is None or reporter.poll() is not None:
+            held = lock()
+            if held:
+                held.close()
+                own = dict(creationflags=subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP) if WINDOWS else dict(start_new_session=True)
+                reporter = subprocess.Popen([sys.executable, '-I', '-B', str(Path(__file__).resolve()), 'watch'],
+                                            stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, cwd=HERE, **own)
+        time.sleep(EVERY/2)
+
+
+# ---- what goes on here ----
+
+def epoch(iso):
+    if not iso:
+        return None
+    # Python 3.9 reads neither the Z nor other than three or six decimals.
+    from datetime import datetime
+    return datetime.fromisoformat(re.sub(r'\.(\d+)', lambda m: '.' + m[1][:6].ljust(6, '0'), iso).replace('Z', '+00:00')).timestamp()
+
+
+def query(sql, *values):
+    """T3's own database. Read only and short, so it never holds T3 up."""
+    db = sqlite3.connect((T3/'statev2.sqlite').as_uri() + '?mode=ro', uri=True, timeout=5)
+    try:
+        db.execute('pragma query_only = 1')
+        return db.execute(sql, values).fetchall()
+    finally:
+        db.close()
+
+
+def remote(root):
+    """owner/name on GitHub. Read from the file, because not every computer has git."""
+    try:
+        text = (Path(root)/'.git'/'config').read_text(encoding='utf-8')
+    except OSError:
+        return None
+    found = re.search(r'\[remote "origin"\][^\[]*?\burl\s*=\s*\S*github\.com[:/]([\w.-]+/[\w.-]+?)(?:\.git)?\s', text + '\n')
+    return found and found[1]
+
+
+def projects():
+    """T3's projects by their ID. One that is worked on from several computers has the same key on all: its repository's name."""
+    found = {}
+    for id, title, root, icon in query('select project_id, title, workspace_root, project_icon_json from projection_projects where deleted_at is null'):
+        repo = remote(root)
+        key = repo.split('/')[1].lower() if repo else re.sub(r'[^a-z0-9]+', '-', title.lower()).strip('-') or 'project'
+        other = CONF.get('same', {}).get(key)
+        # Under another project's key the name is left to the computer that has the project itself.
+        found[id] = dict(key=other) if other else dict(key=key, name=title, repo=repo, icon=(json.loads(icon) or {}).get('emoji') if icon else None)
+    return found
+
+
+def mine():
+    """The project of the thread this runs in, once found out for good."""
+    if not hasattr(mine, 'key'):
+        try:
+            row = query('select project_id from orchestration_v2_projection_threads where thread_id = ?', os.environ.get('T3CODE_THREAD_ID', ''))
+            mine.key = projects().get(row[0][0], {}).get('key', '') if row else ''
+        except (sqlite3.Error, OSError):
+            return ''
+    return mine.key
+
+
+BUSY = ('running', 'starting', 'preparing', 'waiting')
+# The turn that runs, else the last one. Messages may queue up behind it, or be taken back before they ran.
+THREADS = """
+select t.thread_id, t.project_id, t.title, t.created_at, t.updated_at, json_extract(t.payload_json, '$.modelSelection.model'),
+  t.archived_at, t.deleted_at, coalesce(json_extract(t.payload_json, '$.lineage.parentThreadId'), json_extract(t.payload_json, '$.delegatedFrom.threadId')),
+  (select json_array(status, requested_at) from orchestration_v2_projection_runs r
+     where r.thread_id = t.thread_id and status <> 'queued' and not (status = 'cancelled' and json_extract(payload_json, '$.startedAt') is null)
+     order by completed_at is null desc, completed_at desc, ordinal desc limit 1),
+  (select json_array(status, started_at) from orchestration_v2_projection_subagents s
+     where s.child_thread_id = t.thread_id order by updated_at desc limit 1)
+from orchestration_v2_projection_threads t
+where t.updated_at > ?1 or t.archived_at > ?1 or t.deleted_at > ?1
+order by t.updated_at desc limit 300
+"""
+
+
+def threads(known):
+    since = time.strftime('%Y-%m-%dT%H:%M:%S', time.gmtime(time.time() - 36*3600))
+    found = []
+    for id, project, title, created, updated, model, archived, deleted, parent, runs, sub in query(THREADS, since):
+        if project not in known or known[project]['key'] in CONF.get('hide', []):
+            continue
+        native = id.startswith('thread:subagent:')
+        turn, began = json.loads((native and sub) or runs or '["", null]')
+        state = 'working' if turn in BUSY else {'failed': 'failed', 'interrupted': 'stopped', 'cancelled': 'stopped'}.get(turn, 'idle')
+        end = dict(closed=epoch(deleted or archived), how='deleted' if deleted else 'archived') if deleted or archived else {}
+        found.append(dict(id=id, project=known[project]['key'], title=None if deleted else title,   # T3 calls it "Deleted thread"
+                           parent=parent, model=model or '', native=native, state=state,
+                          began=epoch(began), started=epoch(created), changed=epoch(updated), **end))
+    return found
+
+
+def jobs():
+    """What runs here without being an agent, if a job queue on this computer writes itself down."""
+    file = CONF.get('queue')
+    if not file:
+        return []
+    try:
+        q = json.loads(Path(file).read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return []
+    if time.time() - epoch(q['at']) > 180:
+        return []
+    names = [f"{j.get('step') or j.get('kind') or 'job'}" + (f" for {j['who']}" if j.get('who') else '') for j in q['running']]
+    waiting = len(q['waiting']) + len(q['inbox'])
+    return names + ([f'{waiting} waiting'] if waiting else [])
+
+
+def run(*args, cwd=None):
+    return subprocess.run(args, cwd=cwd, text=True, capture_output=True, timeout=30).stdout.strip()
+
+
+class Releases:
+    """On the computer that publishes a project: what git, the release checks and the publisher already know, so that
+    nobody has to report it. For projects whose tools/gate.mjs and tools/delivery.py write events.jsonl and ready/*.json
+    into the folder "records"."""
+
+    def __init__(self, repo, records, next=None):
+        self.repo, self.db, self.next, self.titles, self.asked = Path(repo), Path(records), next, {}, 0
+        self.github = remote(repo)
+
+    def items(self, *range):
+        """Issues named by the commits. Those without one are not listed, and what is only begun does not count."""
+        subjects = run('git', 'log', '--reverse', '--format=%s', *range, '--', cwd=self.repo)
+        subjects = '\n'.join(s for s in subjects.splitlines() if not s.startswith('WIP'))
+        numbers = dict.fromkeys(int(n) for n in re.findall(r'(?<![\w/])#([1-9]\d*)\b', subjects))
+        if any(n not in self.titles for n in numbers):
+            self.ask(2000)
+        return [dict(issue=n, title=self.titles.get(n)) for n in numbers]
+
+    def ask(self, most):
+        """The titles on GitHub, at most every two minutes."""
+        if self.github and time.time() - self.asked > 120:
+            self.asked = time.time()
+            for i in json.loads(run('gh', 'issue', 'list', '--repo', self.github, '--state', 'all', '--limit', str(most),
+                                    '--json', 'number,title') or '[]'):
+                self.titles[i['number']] = i['title']
+        return {n: self.titles[n] for n in sorted(self.titles)[-100:]}
+
+    def look(self, last=3):
+        file = self.db/'events.jsonl'
+        events = [json.loads(line) for line in file.read_text().splitlines()] if file.exists() else []
+        live = [e for e in events if e['event'] == 'live']
+        gates = [e for e in events if e['event'] == 'gate' and e['mode'] == '--release']
+        shown = []
+        for before, e in list(zip([None] + live, live))[-last:]:
+            shown.append(dict(version=int(re.match(r'v(\d+)', e['version'])[1]), sha=e['sha'], at=e['at'], checks=e['checks_ms'],
+                              publish=e['publish_ms'], items=self.items(e['sha'], '^' + before['sha']) if before else []))
+        return dict(live=shown, candidate=self.candidate(live[-1] if live else None, gates), ready=self.ready())
+
+    def ready(self):
+        found = []
+        for file in (self.db/'ready').glob('*.json'):
+            r = json.loads(file.read_text())
+            if run('git', 'rev-parse', '--verify', '--quiet', 'refs/heads/' + r['branch'], cwd=self.repo) == r['sha'] and \
+                    subprocess.run(['git', 'merge-base', '--is-ancestor', r['sha'], 'main'], cwd=self.repo).returncode:
+                found += self.items(r['sha'], '^main') or [dict(title=r['branch'])]
+        return found
+
+    def ahead(self, home, base):
+        sha = home and Path(home).is_dir() and run('git', 'rev-parse', 'HEAD', cwd=home)
+        return sha and sha != base and not subprocess.run(['git', 'merge-base', '--is-ancestor', base, sha], cwd=self.repo).returncode and sha
+
+    def candidate(self, live, gates):
+        """The checkout where the release checks run or last ran, as long as it is ahead of what is live. Else the one
+        where the next release is put together."""
+        running = shipping = None
+        for row in run('ps', '-axo', 'pid=,etime=,command=').splitlines():
+            pid, took, command = row.split(None, 2)
+            if re.search(r'(^|/)node tools/gate\.mjs --release$', command):
+                running = (pid, took)
+            elif re.search(r'tools/delivery\.py ship\b', command):
+                shipping = (pid, took)
+        if running:
+            home = re.search(r'^n(.+)$', run('lsof', '-a', '-p', running[0], '-d', 'cwd', '-Fn'), re.M)
+            home = home and home[1]
+        else:
+            home = str(Path(gates[-1]['log']).parent.parent) if gates else None
+        base = live['sha'] if live else 'main'
+        sha = self.ahead(home, base) or not running and self.ahead(self.next, base)
+        if not sha:
+            return None
+        items = self.items(sha, '^' + base)
+        checked = next((g for g in reversed(gates) if g['sha'] == sha), None)
+        if shipping:
+            phase, at = 'deploying', time.time() - seconds(shipping[1])
+        elif running:
+            phase, at = 'testing', time.time() - seconds(running[1])
+        elif checked:
+            phase, at = 'passed' if checked['passed'] else 'failed', checked['at']
+        else:
+            phase, at = 'combining', None
+        return dict(sha=sha, phase=phase, at=at, items=items)
+
+
+def seconds(etime):
+    """[[days-]hours:]minutes:seconds"""
+    days, _, clock = etime.rpartition('-')
+    total = 0
+    for part in clock.split(':'):
+        total = total*60 + int(part)
+    return total + int(days or 0)*86400
+
+
+def publishers():
+    return {key: Releases(**where) for key, where in CONF.get('releases', {}).items()}
+
+
+def watch(once=False):
+    held = once or lock()
+    if not held:
+        return
+    alone = threading.Event()
+    if not once:
+        sys.stdout = sys.stderr = open(HERE/'watch.log', 'w', buffering=1)
+        threading.Thread(target=lambda: (sys.stdin.read(), alone.set()), daemon=True).start()
+    this = Path(__file__).stat().st_mtime
+    releases, titles = publishers(), {}
+    last, sent, until, busy = None, 0, None, False
+    env = (T3/'environment-id').read_text().strip()
+    while True:
+        try:
+            known = projects()
+            seen = dict(env=env, jobs=jobs(), threads=threads(known))
+            busy = any(t['state'] == 'working' for t in seen['threads'])
+            if releases:
+                seen['releases'] = {key: r.look() for key, r in releases.items()}
+                for key, r in releases.items():
+                    if r.ask(100) != titles.get(key):
+                        seen['releases'][key]['titles'] = r.ask(100)
+            used = {t['project'] for t in seen['threads']} | set(releases)
+            seen['projects'] = {p['key']: p for p in known.values() if p['key'] in used and 'name' in p}
+            key = json.dumps(seen, sort_keys=True)
+            if key != last or time.time() - sent > AGAIN:
+                seen['load'] = round(os.getloadavg()[0]/os.cpu_count(), 2) if hasattr(os, 'getloadavg') else None
+                status, text = post('/api/watch', seen)
+                if status == 204:
+                    last, sent = key, time.time()
+                    titles.update({k: r['titles'] for k, r in seen.get('releases', {}).items() if 'titles' in r})
+                if status != 204 or once:
+                    print(status, text[:200], len(seen['threads']), 'threads in', ', '.join(sorted(used)), flush=True)
+        except Exception as e:  # noqa: BLE001  T3 may be restarting, the disk away. Look again.
+            print(type(e).__name__, e, file=sys.stderr, flush=True)
+        # The agent that started this is gone. T3 may need a moment to write down how its last turn ended.
+        if alone.is_set():
+            until = until or time.time() + LINGER
+            if not busy or time.time() > until:
+                return
+        # A new version of this file: the MCP server starts it.
+        if once or Path(__file__).stat().st_mtime != this:
+            return
+        if alone.is_set():
+            time.sleep(EVERY/3)
+        elif alone.wait(EVERY):
+            time.sleep(EVERY/8)
+
+
+def history(project):
+    everything = publishers()[project].look(last=10000)
+    print(post('/api/watch', dict(releases={project: everything}), timeout=60)[0], len(everything['live']), 'releases')
+
+
+if __name__ == '__main__':
+    verbs = {'mcp': mcp, 'watch': lambda *a: watch('--once' in a), 'call': call, 'history': history}
+    if len(sys.argv) < 2 or sys.argv[1] not in verbs:
+        raise SystemExit(__doc__)
+    verbs[sys.argv[1]](*sys.argv[2:])

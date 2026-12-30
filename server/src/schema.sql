@@ -1,0 +1,132 @@
+-- Runs at every start. Add columns with "add column if not exists", never edit a table that is live.
+create table if not exists machines (
+  id    text primary key,          -- what agents call it, such as mini
+  name  text not null,
+  kind  text not null default 'laptop',   -- its picture: mini, laptop, tower
+  sort  int  not null default 0,
+  key   bytea unique,              -- sha256 of its API key
+  env   text,                      -- its T3 environment, for links
+  seen  timestamptz,
+  load  real,
+  jobs  jsonb not null default '[]'
+);
+
+create table if not exists projects (
+  key     text primary key,        -- the name of its repository, else of its T3 project
+  name    text not null,
+  icon    text,                    -- an emoji, if T3 has one for it
+  repo    text,                    -- owner/name on GitHub, for links to issues
+  machine text references machines -- who told the name. Others do not change it
+);
+
+create table if not exists agents (
+  n       int generated always as identity primary key,   -- the A12 people read off the screen
+  id      text unique not null,                           -- T3 thread id
+  project text references projects,
+  machine text references machines,
+  parent  text,                                           -- thread id of whoever sent it
+  title   text not null default '',
+  native  boolean not null default false,                 -- started inside its parent's own process
+  model   text not null default '',
+  state   text not null default 'idle',                   -- seen from outside: working, idle, failed, stopped
+  began   timestamptz,                                    -- the current or last turn
+  started timestamptz not null default now(),
+  changed timestamptz not null default now(),
+  now     text,                                           -- what it says of itself
+  detail  text,
+  flag    text,                                           -- blocked or done, until it says something new
+  leads   text,                                           -- what it is in charge of. `now` in store.rs keeps it to one agent for each thing in a project
+  uses    text references machines,                       -- where its work runs, when that is elsewhere
+  issues  int[] not null default '{}',
+  said    timestamptz,
+  closed  timestamptz,                                    -- when it was archived or deleted in T3
+  how     text                                            -- which of the two
+);
+create index if not exists agents_changed on agents (changed desc);
+create index if not exists agents_parent on agents (parent);
+
+create table if not exists releases (
+  project  text not null references projects,
+  version  int not null,
+  phase    text not null default 'planned',   -- planned, combining, testing, failed, passed, deploying, live
+  since    timestamptz not null default now(),
+  note     text,
+  sha      text,
+  live_at  timestamptz,
+  checks   int,                               -- ms the release checks took
+  primary key (project, version)
+);
+create table if not exists items (
+  id      bigint generated always as identity primary key,
+  project text not null,
+  release int not null,
+  issue   int,
+  title   text not null,
+  state   text not null default 'planned',    -- planned, working, ready, merged, live
+  agent   int references agents on delete set null,
+  added   timestamptz not null default now(),
+  foreign key (project, release) references releases on delete cascade
+);
+create unique index if not exists items_issue on items (project, release, issue) where issue is not null;
+create unique index if not exists items_title on items (project, release, title) where issue is null;
+-- "candidate:PROJECT" is what the watcher last said of the next release, "titles:PROJECT" are GitHub's titles of its issues.
+create table if not exists meta (key text primary key, value text not null);
+-- Browser sessions and the one-time codes that start them. Only hashes are stored.
+create table if not exists passes (hash bytea primary key, kind text not null, expires timestamptz not null);
+
+-- Everything that ever changed on the board, by itself through the triggers below. Nothing is taken out of it:
+-- what is removed from the board stays here with what it was, when, and by whom.
+create table if not exists log (
+  id      bigint generated always as identity primary key,
+  at      timestamptz not null default now(),               -- when it happened, as far as that is known
+  noted   timestamptz not null default clock_timestamp(),   -- when it was written down
+  who     text,                                             -- an agent (A12), a computer or the owner
+  project text,
+  kind    text not null,                                    -- agent, release, item, project, computer, door
+  thing   text not null,                                    -- A12, v154, ...
+  name    text,                                             -- what it was called then
+  was     jsonb,                                            -- only what changed. Nothing: it is new
+  now     jsonb                                             -- nothing: it was removed
+);
+create index if not exists log_thing on log (thing, id desc);
+create index if not exists log_project on log (project, id desc);
+
+-- noted(KIND, {columns that say nothing or change all the time})
+create or replace function noted() returns trigger language plpgsql as $$
+declare
+  before jsonb := case when tg_op <> 'INSERT' then to_jsonb(old) end;
+  after  jsonb := case when tg_op <> 'DELETE' then to_jsonb(new) end;
+  r      jsonb := coalesce(after, before);
+  kind   text  := tg_argv[0];
+  quiet  text[] := tg_argv[1]::text[];
+  moment text;
+begin
+  if tg_op = 'UPDATE' then
+    select jsonb_object_agg(key, old_value), jsonb_object_agg(key, value) into before, after
+      from (select key, value, to_jsonb(old) -> key as old_value from jsonb_each(to_jsonb(new))) c
+      where value is distinct from old_value and key <> all(quiet);
+    if after is null then return null; end if;
+  else
+    before := jsonb_strip_nulls(before - quiet);
+    after := jsonb_strip_nulls(after - quiet);
+  end if;
+  moment := case when kind = 'agent' and after ->> 'closed' is not null then r ->> 'closed'
+               when kind = 'agent' and tg_op = 'INSERT' then r ->> 'started'
+               when kind = 'agent' and after ? 'state' then case when r ->> 'state' = 'working' then r ->> 'began' else r ->> 'changed' end
+               when kind = 'release' and after ? 'phase' then r ->> 'since' end;
+  insert into log (at, who, project, kind, thing, name, was, now) values (
+    coalesce(moment::timestamptz, now()), nullif(current_setting('board.who', true), ''), case when kind = 'project' then r ->> 'key' else r ->> 'project' end, kind,
+    case kind when 'agent' then 'A' || (r ->> 'n') when 'release' then 'v' || (r ->> 'version') when 'item' then 'v' || (r ->> 'release')
+              when 'project' then r ->> 'key' else r ->> 'id' end,
+    case kind when 'item' then concat('#' || (r ->> 'issue') || ' ', r ->> 'title') when 'agent' then r ->> 'title' else r ->> 'name' end,
+    before, after);
+  return null;
+end $$;
+create or replace trigger noted after insert or update or delete on agents for each row execute function noted('agent', '{changed,said,native}');
+create or replace trigger noted after insert or update or delete on releases for each row execute function noted('release', '{since,live_at}');
+create or replace trigger noted after insert or update or delete on items for each row execute function noted('item', '{id,added}');
+create or replace trigger noted after insert or update or delete on projects for each row execute function noted('project', '{machine}');
+create or replace trigger noted after insert or update or delete on machines for each row execute function noted('computer', '{key,seen,load,jobs}');
+
+create or replace function kept() returns trigger language plpgsql as $$ begin raise exception 'The log is only added to'; end $$;
+create or replace trigger kept before update or delete or truncate on log for each statement execute function kept();

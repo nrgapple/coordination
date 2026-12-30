@@ -1,0 +1,17 @@
+# Installed as /etc/caddy/sites/coordination.caddy by deploy/release, which fills in the address.
+# public_tls is a snippet of the server's own Caddyfile. Without one take the line out: Caddy gets a certificate by itself.
+{{site}} {
+	import public_tls
+	encode gzip
+	header {
+		Content-Security-Policy "default-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'self'"
+		X-Content-Type-Options nosniff
+		X-Robots-Tag noindex
+		Referrer-Policy no-referrer
+		Strict-Transport-Security "max-age=31536000"
+	}
+	# Port 8800 is not for this host. It trusts what the sign-in proxy says.
+	reverse_proxy 127.0.0.1:8799 {
+		header_up -X-Forwarded-Email
+	}
+}

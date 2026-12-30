@@ -1,0 +1,8 @@
+#!/bin/sh
+# Installed as /etc/cron.daily/coordination-backup. One file for each day of the week.
+set -e
+umask 077
+dir=/var/backups/coordination
+mkdir -p "$dir"
+runuser -u postgres -- pg_dump -Fc coordination > "$dir/new"
+mv "$dir/new" "$dir/$(date +%u).dump"

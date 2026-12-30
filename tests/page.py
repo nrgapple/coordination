@@ -1,0 +1,91 @@
+#!/usr/bin/env python3
+"""Puts the page and a state into one file that opens without the server.
+
+  tests/page.py OUT.html [STATE.json] [--at HASH] [--open KEY,KEY] [--keep KEY=VALUE,…] [--taps]
+
+Without a state it is a made-up busy evening: a stuck agent, checks running, a computer that went quiet.
+HASH is what is looked at: orchard, orchard/releases, all. KEY is what is unfolded: A3, v53, history.
+--keep sets what the reader chose before: finished=0, 3 or 24, subagents=0, side=open or shut.
+"""
+import json
+import sys
+import time
+from pathlib import Path
+
+WEB = Path(__file__).resolve().parent.parent/'web'
+
+
+def evening():
+    t = int(time.time())
+
+    def agent(n, machine, title, state='working', model='claude-opus-5-6', parent=None, ago=40, project='orchard', **more):
+        return dict(n=n, id=f'thread-{n:04}', project=project, machine=machine, title=title, native=False, model=model, state=state, issues=[], parent=parent and f'thread-{parent:04}',
+                    began=t - ago*60, started=t - ago*60 - 900, changed=t - 20 if state == 'working' else t - ago*60, **{'said': t - 200, **more})
+    agents = [
+        agent(5, 'mini', 'Next release', leads='releases', now='Putting v55 together: both maps are in, waiting for the harvest clips', detail='Next: merge A4, run the release checks on the laptop, publish.\nv56 gets the new music.', ago=175),
+        agent(3, 'mini', 'Maps: open the hill farm and the river orchard', parent=5, now='Tracing the light of both maps', uses='pc', ago=172) | dict(issues=[15, 86]),
+        agent(4, 'mini', 'Harvest animations: ladders, baskets and the last hand-made moves', parent=5, flag='blocked', now='Two basket clips fit equally well. Which one should stay?', uses='pc', ago=96) | dict(issues=[102]),
+        agent(12, 'mini', 'Fresh eyes on thirteen pictures', parent=3, model='claude-haiku-5-5', now=None, ago=3) | dict(native=True),
+        agent(13, 'mini', 'Look up how old barns were built', parent=3, model='claude-haiku-5-5', state='idle', now=None, ago=50) | dict(native=True),
+        agent(1, 'mini', 'Sound and music', leads='sound', now='Listening to the rain on three kinds of roof', ago=60) | dict(issues=[61]),
+        agent(21, 'air', 'Record footsteps on gravel', parent=1, now='Take 4 of 6', ago=9),
+        agent(2, 'mini', 'How trees grow over a season', model='gpt-6.3-astra', now=None, ago=33),
+        agent(8, 'mini', 'Main menu and settings', parent=5, state='idle', flag='done', now='Done: the menu works on all sizes', ago=140),
+        *[agent(60 + i, 'mini', title, parent=5, model='claude-sonnet-5-6', state='idle', now='Done', ago=70 + 25*i) for i, title in enumerate(
+            ['Shadows under the ladders', 'Look at last night\'s film', 'Baskets that fit on the cart', 'Read what the checks said', 'Names for the new maps'])],
+        agent(70, 'mini', 'Old draft of the river', parent=3, state='idle', now=None, ago=600, closed=t - 30000, how='deleted'),
+        agent(10, 'mini', 'Research: how orchards are watered', model='gpt-6.3-astra', state='idle', ago=300),
+        agent(20, 'air', 'Release checks', parent=5, now='Cameras and maps passed, animations running', ago=4),
+        agent(30, 'pc', 'Cut the ladder clip', parent=4, model='gpt-6.3-astra', now='Solving take 3 of 7', ago=22),
+        agent(31, 'pc', 'Bake the light of the hill farm', parent=3, state='failed', now='Blender ran out of memory', ago=12),
+        agent(40, 'mini', 'Front page for the weekend', project='gazette', now='Writing three headlines to choose from', ago=6),
+        agent(41, 'mini', 'Print layout', project='gazette', state='idle', flag='done', now='Done: fits on two pages', ago=400),
+        agent(50, 'air', 'Shopping list by aisle', project='recipes', state='idle', now=None, ago=700),
+    ]
+    items = [dict(issue=86, title='Open the hill farm and the river orchard', state='ready', agent=3), dict(issue=102, title='Harvest animations: ladders, baskets and the last hand-made moves', state='working', agent=4),
+             dict(issue=60, title='The dog looks where it is going before it runs', state='merged'), dict(title='Shorter pause between two days', state='planned')]
+    live = [dict(project='orchard', version=54 - i, phase='live', since=t - 3600*(1 + i*5), live_at=t - 3600*(1 + i*5), checks=391459 - i*9000, sha='996b513042',
+                 items=[dict(issue=47 + k, title=['Neighbours come over to help when a storm is on its way', 'The radio says what the weather will be', 'Baskets as large as real ones'][k % 3], state='live') for k in range((i*2 + 3) % 5)]) for i in range(20)]
+    return dict(now=t, agents=sorted(agents, key=lambda a: a['n']), projects=[
+        dict(key='gazette', name='Village Gazette', repo='example/gazette'), dict(key='orchard', name='Orchard', repo='example/orchard'), dict(key='recipes', name='Recipes', icon='🍲')],
+        machines=[
+        dict(id='mini', name='Mac mini', kind='mini', env='env-mini', seen=t - 5, load=.24, jobs=[]),
+        dict(id='air', name='MacBook Air', kind='laptop', env='env-air', seen=t - 9, load=.81, jobs=['animations for v55', 'cameras for v55', 'fences for maps', '2 waiting']),
+        dict(id='pc', name='Workstation', kind='tower', env='env-pc', seen=t - 700, load=.4, jobs=[])],
+        releases=[dict(project='orchard', version=56, phase='planned', since=t - 4000, items=[dict(issue=54, title='New music for the harvest', state='planned')]),
+                  dict(project='orchard', version=55, phase='testing', since=t - 190, note='Two new maps. Goes out tonight if the checks pass.', items=items)] + live)
+
+
+def log():
+    t = int(time.time())
+    rows = [(200, 'A5', 'agent', '“Putting v55 together: both maps are in, waiting for the harvest clips”'), (900, 'A5', 'release', 'In testing. commit 996b513042'), (2400, 'A5', 'agent', '“Published v54”'),
+            (2500, 'mini', 'agent', 'Started working'), (4100, 'A5', 'item', 'Taken out: #61 Rain on three kinds of roof'), (5200, 'A5', 'agent', 'In charge of releases. “Release checks for v54”'),
+            (90000, 'mini', 'agent', 'Its turn failed'), (99000, 'mini', 'agent', 'Started')]
+    return [dict(id=100 - i, at=t - ago, who=who, project='orchard', thing='A5' if kind == 'agent' else 'v55', kind=kind, name='Next release' if kind == 'agent' else None, text=text) for i, (ago, who, kind, text) in enumerate(rows)]
+
+
+def main():
+    args = sys.argv[1:]
+    folded = json.dumps(args.pop(args.index('--open') + 1).split(',')) if '--open' in args else '[]'
+    where = args.pop(args.index('--at') + 1) if '--at' in args else 'orchard'
+    chosen = dict(pair.split('=') for pair in args.pop(args.index('--keep') + 1).split(',')) if '--keep' in args else {}
+    out, *state = [a for a in args if not a.startswith('--')]
+    state = json.loads(Path(state[0]).read_text()) if state else evening()
+    state['now'] = int(time.time()) if not state.get('now') else state['now']
+    html, css, js = ((WEB/name).read_text() for name in ('index.html', 'app.css', 'app.js'))
+    head, rest = html.split('  <link rel="icon"')
+    body = rest[rest.index('</head>'):].replace('{{home}}', '<a href="#all">Infra</a>').replace('/icon.svg?v={{v}}', 'data:image/svg+xml,' + (WEB/'icon.svg').read_text().replace('"', "'").replace('#', '%23'))
+    stub = f'''const FIXTURE = {json.dumps(state).replace("</", "<\\/")}
+const LOG = {json.dumps(log())}
+fetch = async url => new Response(JSON.stringify(url.startsWith("/api/log") ? LOG : FIXTURE), {{headers: {{etag: "x"}}}})
+const CHOSEN = {json.dumps(chosen)}
+Object.defineProperty(window, "localStorage", {{value: {{getItem: k => CHOSEN[k] ?? null, setItem: (k, v) => {{ CHOSEN[k] = v }}}}}})
+history.replaceState = () => {{}}
+location.hash = {json.dumps(where)}'''
+    js = js.replace('const opened = new Set() ', f'const opened = new Set({folded}) ')
+    if '--taps' in args:
+        js += '\n' + (Path(__file__).parent/'taps.js').read_text()
+    Path(out).write_text(f'{head}<style>{css}</style>{body.replace("</body>", f"<script>{stub}</script><script>{js}</script></body>")}')
+
+
+main()

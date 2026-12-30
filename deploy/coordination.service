@@ -1,0 +1,35 @@
+[Unit]
+Description=Coordination page and MCP server
+After=postgresql@16-main.service
+Wants=postgresql@16-main.service
+StartLimitIntervalSec=120
+StartLimitBurst=5
+
+[Service]
+Type=exec
+User=coordination
+# OWNER is the one Google account that may sign in.
+EnvironmentFile=/etc/coordination.env
+ExecStart=/opt/coordination/bin/coordination
+Restart=on-failure
+RestartSec=5
+MemoryMax=96M
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+RestrictAddressFamilies=AF_UNIX AF_INET
+IPAddressAllow=localhost
+IPAddressDeny=any
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+CapabilityBoundingSet=
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

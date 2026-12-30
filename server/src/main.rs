@@ -1,0 +1,228 @@
+//! The coordination page: who works on what in every project, and what goes into each release.
+//! Two listeners on loopback. `PUBLIC` is what the web server passes on.
+//! `GATE` is reached only through a sign-in proxy (OAuth2 Proxy), which vouches for the owner.
+mod log;
+mod mcp;
+mod store;
+
+use axum::{
+    Json, Router,
+    body::Bytes,
+    extract::{DefaultBodyLimit, Query, State},
+    http::{HeaderMap, HeaderValue, StatusCode, header},
+    response::{Html, IntoResponse, Redirect, Response},
+    routing::{get, post},
+};
+use serde_json::{Value, json};
+use std::{collections::HashMap, env, sync::Arc};
+use store::Store;
+
+const COOKIE: &str = "__Host-coordination";
+const SESSION: f64 = 30. * 86400.;
+
+pub struct App {
+    pub store: Store,
+    owner: String,
+    site: String,
+    gate: String,
+    page: String,
+}
+type Shared = State<Arc<App>>;
+pub type Fault = Box<dyn std::error::Error + Send + Sync>;
+
+/// A database that is away is the only failure a caller cannot cause.
+pub struct Down(Fault);
+impl<E: Into<Fault>> From<E> for Down {
+    fn from(e: E) -> Self {
+        Down(e.into())
+    }
+}
+impl IntoResponse for Down {
+    fn into_response(self) -> Response {
+        eprintln!("{:?}", self.0);
+        (StatusCode::SERVICE_UNAVAILABLE, "Storage is not answering").into_response()
+    }
+}
+
+pub fn secret() -> String {
+    let mut bytes = [0u8; 32];
+    getrandom::fill(&mut bytes).expect("no randomness");
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn cookie(headers: &HeaderMap) -> Option<&str> {
+    let all = headers.get(header::COOKIE)?.to_str().ok()?;
+    all.split("; ").find_map(|c| c.strip_prefix(COOKIE)?.strip_prefix('='))
+}
+
+async fn signed_in(app: &App, headers: &HeaderMap) -> Result<bool, Fault> {
+    match cookie(headers) {
+        Some(token) => app.store.pass("session", token).await,
+        None => Ok(false),
+    }
+}
+
+async fn page(State(app): Shared, headers: HeaderMap) -> Result<Response, Down> {
+    if !signed_in(&app, &headers).await? {
+        return Ok(Redirect::to(&app.gate).into_response());
+    }
+    Ok(([(header::CACHE_CONTROL, "no-store")], Html(app.page.clone())).into_response())
+}
+
+/// Everything the page draws. It asks every few seconds and mostly hears "nothing new".
+async fn state(State(app): Shared, headers: HeaderMap) -> Result<Response, Down> {
+    if !signed_in(&app, &headers).await? {
+        return Ok(StatusCode::UNAUTHORIZED.into_response());
+    }
+    let tag = app.store.tag();
+    if headers.get(header::IF_NONE_MATCH).is_some_and(|t| t.as_bytes() == tag.as_bytes()) {
+        return Ok(StatusCode::NOT_MODIFIED.into_response());
+    }
+    let body = app.store.state().await?;
+    Ok(([(header::ETAG, tag), (header::CACHE_CONTROL, "no-cache".into())], Json(body)).into_response())
+}
+
+/// What happened and when: ?project=orchard&thing=A12&before=ID, a hundred at a time.
+async fn history(State(app): Shared, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> Result<Response, Down> {
+    if !signed_in(&app, &headers).await? {
+        return Ok(StatusCode::UNAUTHORIZED.into_response());
+    }
+    let word = |name| q.get(name).map(String::as_str).filter(|s| !s.is_empty());
+    let list = app.store.log(word("project"), word("thing"), word("before").and_then(|b| b.parse().ok()), 100).await?;
+    Ok(([(header::CACHE_CONTROL, "no-store")], Json(list)).into_response())
+}
+
+/// On the gate only. OAuth2 Proxy has checked the Google account and names it here.
+async fn enter(State(app): Shared, headers: HeaderMap) -> Result<Response, Down> {
+    let who = headers.get("x-forwarded-email").and_then(|h| h.to_str().ok());
+    if who != Some(app.owner.as_str()) {
+        return Ok(StatusCode::FORBIDDEN.into_response());
+    }
+    let code = secret();
+    app.store.issue("code", &code, 60.).await?;
+    Ok(([(header::CACHE_CONTROL, "no-store")], Redirect::to(&format!("{}/enter?code={code}", app.site))).into_response())
+}
+
+/// Trades the one-time code for a cookie of this host alone.
+async fn arrive(State(app): Shared, Query(q): Query<HashMap<String, String>>) -> Result<Response, Down> {
+    if !app.store.spend(q.get("code").map_or("", |c| c)).await? {
+        return Ok(Redirect::to(&app.gate).into_response());
+    }
+    let token = secret();
+    app.store.issue("session", &token, SESSION).await?;
+    let set = format!("{COOKIE}={token}; Path=/; Max-Age={SESSION}; HttpOnly; Secure; SameSite=Lax");
+    Ok(([(header::SET_COOKIE, set), (header::CACHE_CONTROL, "no-store".into())], Redirect::to("/")).into_response())
+}
+
+async fn leave(State(app): Shared, headers: HeaderMap) -> Result<Response, Down> {
+    if let Some(token) = cookie(&headers) {
+        app.store.revoke(token).await?;
+    }
+    let clear = format!("{COOKIE}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax");
+    Ok(([(header::SET_COOKIE, clear)], Html("<!doctype html><meta name=viewport content='width=device-width'><meta name=color-scheme content='dark'><body style='font:1.1rem system-ui;padding:3rem 1.5rem'>Signed out. <a href='/'>Sign in again</a>")).into_response())
+}
+
+async fn machine(app: &App, headers: &HeaderMap) -> Result<Option<String>, Fault> {
+    let key = headers.get(header::AUTHORIZATION).and_then(|h| h.to_str().ok()).and_then(|h| h.strip_prefix("Bearer "));
+    match key {
+        Some(key) => app.store.machine(key).await,
+        None => Ok(None),
+    }
+}
+
+/// What the watcher on each computer sees by itself: threads, load and, on the release host, git.
+async fn watch(State(app): Shared, headers: HeaderMap, body: Bytes) -> Result<Response, Down> {
+    let Some(machine) = machine(&app, &headers).await? else {
+        return Ok(StatusCode::UNAUTHORIZED.into_response());
+    };
+    let Ok(seen) = serde_json::from_slice::<Value>(&body) else {
+        return Ok(StatusCode::BAD_REQUEST.into_response());
+    };
+    app.store.watch(&machine, &seen).await?;
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+async fn rpc(State(app): Shared, headers: HeaderMap, body: Bytes) -> Result<Response, Down> {
+    // No page of any site has business here.
+    if headers.contains_key(header::ORIGIN) {
+        return Ok(StatusCode::FORBIDDEN.into_response());
+    }
+    let Some(machine) = machine(&app, &headers).await? else {
+        return Ok((StatusCode::UNAUTHORIZED, [(header::WWW_AUTHENTICATE, HeaderValue::from_static("Bearer"))]).into_response());
+    };
+    let text = |name| headers.get(name).and_then(|h| h.to_str().ok()).filter(|s| !s.is_empty());
+    let Ok(message) = serde_json::from_slice::<Value>(&body) else {
+        let e = json!({"jsonrpc": "2.0", "id": null, "error": {"code": -32700, "message": "Not JSON"}});
+        return Ok((StatusCode::BAD_REQUEST, Json(e)).into_response());
+    };
+    let who = mcp::Caller { machine: &machine, agent: text("x-agent"), project: text("x-project") };
+    let (status, answer) = mcp::answer(&app.store, &app.site, &who, text("mcp-protocol-version"), &message).await?;
+    let status = StatusCode::from_u16(status)?;
+    Ok(match answer {
+        Some(a) => (status, Json(a)).into_response(),
+        None => status.into_response(),
+    })
+}
+
+fn asset(kind: &'static str, body: &'static str) -> impl IntoResponse {
+    ([(header::CONTENT_TYPE, kind), (header::CACHE_CONTROL, "public, max-age=31536000, immutable")], body)
+}
+
+const HTML: &str = include_str!("../../web/index.html");
+const CSS: &str = include_str!("../../web/app.css");
+const JS: &str = include_str!("../../web/app.js");
+const ICON: &str = include_str!("../../web/icon.svg");
+
+#[tokio::main(flavor = "current_thread")]
+async fn main() -> Result<(), Fault> {
+    let var = |name: &str, or: &str| env::var(name).unwrap_or_else(|_| or.into());
+    let store = Store::open(&var("DATABASE", "host=/var/run/postgresql user=coordination dbname=coordination")).await?;
+    // coordination key mini "Mac mini" mini    adds that computer, or gives it a new key and ends the old one. Prints it once.
+    let args: Vec<_> = env::args().skip(1).collect();
+    let word = |i: usize| args.get(i).map(String::as_str);
+    match (word(0), word(1)) {
+        (None, _) => {}
+        (Some("key"), Some(id)) => {
+            let key = format!("coord_{}", secret());
+            store.set_key(id, word(2), word(3), &key).await?;
+            println!("{key}");
+            return Ok(());
+        }
+        _ => return Err("Usage: coordination [key COMPUTER [NAME [mini|laptop|tower]]]".into()),
+    }
+    let stamp = &store::hex(&store::hash(&format!("{CSS}{JS}{ICON}")))[..12];
+    let home = var("HOME_URL", "");
+    let app = Arc::new(App {
+        store,
+        owner: var("OWNER", "nobody"),
+        site: var("SITE", "http://127.0.0.1:8799"),
+        gate: var("GATE_URL", "http://127.0.0.1:8800/coordination/enter"),
+        page: HTML.replace("{{v}}", stamp).replace("{{home}}", &if home.is_empty() { String::new() } else { format!("<a href=\"{home}\">Infra</a>") }),
+    });
+    let public = Router::new()
+        .route("/", get(page))
+        .route("/enter", get(arrive))
+        .route("/sign-out", post(leave))
+        .route("/api/state", get(state))
+        .route("/api/log", get(history))
+        .route("/api/watch", post(watch))
+        .route("/mcp", post(rpc))
+        .route("/app.css", get(|| async { asset("text/css", CSS) }))
+        .route("/app.js", get(|| async { asset("text/javascript", JS) }))
+        .route("/icon.svg", get(|| async { asset("image/svg+xml", ICON) }))
+        .route("/healthz", get(|State(app): Shared| async move { app.store.ping().await.map(|_| "ok").map_err(Down) }))
+        .layer(DefaultBodyLimit::max(512 * 1024))
+        .with_state(app.clone());
+    let gate = Router::new().route("/coordination/enter", get(enter)).with_state(app);
+    let at = var("PUBLIC", "127.0.0.1:8799");
+    let public = axum::serve(tokio::net::TcpListener::bind(&at).await?, public);
+    let gate = axum::serve(tokio::net::TcpListener::bind(var("GATE", "127.0.0.1:8800")).await?, gate);
+    println!("Listening on {at}");
+    let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+    tokio::select! {
+        r = async { public.await } => r?,
+        r = async { gate.await } => r?,
+        _ = term.recv() => {}
+    }
+    Ok(())
+}

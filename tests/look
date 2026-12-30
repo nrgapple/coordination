@@ -1,0 +1,18 @@
+#!/bin/bash
+# Photographs the page of tests/page.py: tests/look WIDTH HEIGHT OUT.png [what tests/page.py takes]
+# An iPhone: 390 844. An unfolded one with Safari's bars: 858 578. A laptop: 1440 900.
+# With --taps it prints what tapping through the page did instead.
+set -euo pipefail
+width=$1 height=$2 out=$3; shift 3
+dir=$(mktemp -d); trap 'rm -rf "$dir"' EXIT
+python3 "$(dirname "$0")/page.py" "$dir/page.html" "$@"
+chrome=${CHROME:-/Applications/Google Chrome.app/Contents/MacOS/Google Chrome}
+set -- --headless=new --disable-gpu --hide-scrollbars --user-data-dir="$dir/chrome" --window-size="$width,$height"
+if grep -q 'Taps through the page' "$dir/page.html"; then
+    "$chrome" "$@" --virtual-time-budget=9000 --dump-dom "file://$dir/page.html" 2>/dev/null | sed -n '/RESULT/,/END/p'
+else
+    page=page.html
+    # Chrome makes no window narrower than 500, so a phone is a frame in one.
+    [ "$width" -ge 500 ] || { page=frame.html; echo "<style>body{margin:0}iframe{border:0;display:block}</style><iframe src=page.html width=$width height=$height>" > "$dir/frame.html"; }
+    "$chrome" "$@" --force-device-scale-factor=2 --virtual-time-budget=2000 --screenshot="$out" "file://$dir/$page" 2>/dev/null
+fi

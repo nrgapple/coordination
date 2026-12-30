@@ -1,0 +1,14 @@
+# Notes for whoever works on this next
+
+- This repository is public. No names, addresses, hosts, keys, paths of a home folder or titles of real projects, also not in tests, pictures, commit messages or issues. The owner's own setup (computers, IDs, how to reach them) is in `~/.coordination/NOTES.md` on the computer this is published from. Read it before changing anything there.
+- The server runs only what is committed on `main`, through `deploy/release`. Never copy files to it by hand.
+- Judge the page at three sizes: 390 × 844, 858 × 578 (an unfolded iPhone, wide but low) and 1440 × 900. `tests/look` photographs them with made-up data, a stuck agent and running checks included.
+- The colours are Dracula. Greys and the soft red are lighter than the originals, for small text.
+- Keep the page calm: one row of filters, one menu, no further tabs. Projects are switched in the panel on the left.
+- The page is read only. Whatever is in a blue pill is copied by a tap. Keep that the only meaning of a pill.
+- What agents see has to stay small: the three tools together are under 3700 characters (`tests/api.py` checks), answers are one line. If it can be found out from outside, no agent should have to report it.
+- Nothing may be installed to run in the background. The owner wants it to go away with T3 and to be found in its settings. `tests/watch.py` checks that the report ends with the last agent.
+- Everything that changes is written to the table `log` by its triggers, with time and who. A new table that people see needs its trigger in `schema.sql` and its words in `log.rs`. Nothing is ever taken out of the log.
+- `coord.py` reads T3's database read-only. T3 may change its tables with an update: then `projects()` and `threads()` are the place, and `tests/watch.py` has the same tables in small.
+- The server has 1 GB of memory for everything. The service may take 96 MB, PostgreSQL is set up small. No further services for this.
+- Say what you are doing with the MCP tool `now`. This project is on its own board.

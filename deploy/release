@@ -1,0 +1,61 @@
+#!/bin/bash
+# Test and publish what is committed on main: deploy/release
+# Only test what lies here, without publishing: deploy/release check
+# Where to is not in this repository. ~/.coordination/deploy.env says it, see deploy/deploy.env.example.
+# The server keeps the previous program and goes back to it if the new one does not answer.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+set -a; . "${DEPLOY_ENV:-$HOME/.coordination/deploy.env}"; set +a
+if [ "${1:-}" != check ]; then
+    [ "$(git branch --show-current)" = main ] || { echo "Publish from main." >&2; exit 1; }
+    [ -z "$(git status --porcelain)" ] || { echo "Commit first. What runs must be in git:" >&2; git status --short >&2; exit 1; }
+fi
+commit=$(git rev-parse HEAD)
+[ ! -f "$HOME/.cargo/env" ] || . "$HOME/.cargo/env"
+SSH="ssh -i $SSH_KEY -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=15"
+node --check web/app.js
+python3 -m py_compile agent/coord.py && rm -rf agent/__pycache__
+(cd server && cargo build --quiet --locked --release --target x86_64-unknown-linux-musl -j 3)
+target=$(cd server && cargo metadata --no-deps --format-version 1 | python3 -c 'import json,sys; print(json.load(sys.stdin)["target_directory"])')
+out=$(mktemp -d); trap 'rm -rf "$out"' EXIT
+cp "$target/x86_64-unknown-linux-musl/release/coordination" tests/api.py deploy/{backup,coordination.*} "$out/"
+sed -i.bak "s|{{site}}|$SITE|g; s|{{host}}|${SITE#https://}|g" "$out"/coordination.{caddy,json} && rm "$out"/*.bak
+rsync -q --delete -r --perms -e "$SSH" "$out/" "$HOST:coordination-release/"
+$SSH "$HOST" 'python3 ~/coordination-release/api.py ~/coordination-release/coordination "host=/var/run/postgresql user=ops dbname=coordination_test"'
+[ "${1:-}" != check ] || exit 0
+$SSH "$HOST" "sudo COMMIT=$commit SITE='$SITE' GATE_URL='$GATE_URL' HOME_URL='$HOME_URL' bash -s \$HOME/coordination-release" <<'ROOT'
+set -euo pipefail
+cd "$1"
+bin=/opt/coordination/bin env=/etc/coordination.env
+install -d -m 0755 $bin
+grep -q '^OWNER=' $env || { echo "Put OWNER=the Google account that may sign in into $env first." >&2; exit 1; }
+(umask 077; { grep '^OWNER=' $env; printf '%s\n' "SITE=$SITE" "GATE_URL=$GATE_URL" "HOME_URL=$HOME_URL"; } > $env.new; mv $env.new $env)
+[ ! -f $bin/coordination ] || cp -p $bin/coordination $bin/previous
+install -m 0755 coordination $bin/new && mv -f $bin/new $bin/coordination
+install -m 0644 coordination.service /etc/systemd/system/
+install -m 0755 backup /etc/cron.daily/coordination-backup
+systemctl daemon-reload
+systemctl enable -q coordination
+if ! { systemctl restart coordination && curl -fsS --max-time 3 --retry 8 --retry-connrefused --retry-delay 1 http://127.0.0.1:8799/healthz >/dev/null; }; then
+    journalctl -u coordination -n 20 --no-pager
+    [ ! -f $bin/previous ] || { mv -f $bin/previous $bin/coordination; systemctl reset-failed coordination; systemctl restart coordination; echo "Went back to the previous program" >&2; }
+    exit 1
+fi
+if ! cmp -s coordination.caddy /etc/caddy/sites/coordination.caddy; then
+    old=$(mktemp); cp /etc/caddy/sites/coordination.caddy "$old" 2>/dev/null || rm "$old"
+    install -m 0644 coordination.caddy /etc/caddy/sites/
+    if ! systemctl reload caddy; then
+        if [ -f "$old" ]; then cp "$old" /etc/caddy/sites/coordination.caddy; else rm /etc/caddy/sites/coordination.caddy; fi
+        systemctl reload caddy; exit 1
+    fi
+fi
+# The infrastructure console on the same server lists its services, if there is one.
+[ ! -x /opt/droplet-infrastructure/bin/register-service ] || /opt/droplet-infrastructure/bin/register-service coordination.json
+echo "$COMMIT" > /opt/coordination/COMMIT
+ROOT
+for _ in $(seq 20); do
+    [ "$(curl -s --max-time 5 -o /dev/null -w '%{http_code}' "$SITE/api/state")" = 401 ] && { echo "Live: $SITE (${commit:0:10})"; exit; }
+    sleep 3
+done
+echo "The page does not answer from outside yet" >&2
+exit 1

@@ -1,0 +1,36 @@
+{
+  "id": "coordination",
+  "name": "Coordination",
+  "order": 45,
+  "host": "{{host}}",
+  "icon": "route",
+  "root": {
+    "name": "Web UI",
+    "stack": "HTML · CSS · JS",
+    "icon": "browser",
+    "info": "Shows the agents on all computers and the releases of each project. Asks for news every five seconds while visible.",
+    "children": [{
+      "name": "Caddy",
+      "stack": "HTTPS proxy",
+      "icon": "route",
+      "unit": "caddy",
+      "info": "A signed-out request for the board must return 401.",
+      "probe": {"id": "coordination_gate", "url": "{{site}}/api/state", "caddy": true, "expected": 401},
+      "children": [{
+        "name": "Board and MCP server",
+        "stack": "Rust · Axum",
+        "icon": "server",
+        "unit": "coordination",
+        "info": "The owner signs in through the dashboard's Google sign-in. Each computer has its own API key.",
+        "probe": {"id": "coordination_health", "url": "http://127.0.0.1:8799/healthz", "mime": "text/plain"},
+        "children": [{
+          "name": "PostgreSQL",
+          "stack": "PostgreSQL 16",
+          "icon": "database",
+          "unit": "postgresql@16-main",
+          "info": "Local socket only. A dump is kept for each of the last seven days in /var/backups/coordination."
+        }]
+      }]
+    }]
+  }
+}

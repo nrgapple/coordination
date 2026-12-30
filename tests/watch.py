@@ -1,0 +1,135 @@
+#!/usr/bin/env python3
+"""Does a report go out while an agent is open, one for each computer, and does it end with the last agent, also after a kill?
+
+  tests/watch.py
+
+Runs agent/coord.py against a small T3 database and a server that writes down what it gets. Takes about 20 seconds.
+"""
+import http.server
+import json
+import os
+import shutil
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from pathlib import Path
+
+HOME = Path(tempfile.mkdtemp())
+PROGRAM = str(shutil.copy(Path(__file__).resolve().parent.parent/'agent/coord.py', HOME/'coord.py'))
+got = []
+
+
+class Board(http.server.BaseHTTPRequestHandler):
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+        got.append(dict(at=time.time(), path=self.path, project=self.headers.get('X-Project'), agent=self.headers.get('X-Agent'), **body))
+        out = b'' if self.path == '/api/watch' else json.dumps(dict(jsonrpc='2.0', id=body.get('id'), result={})).encode()
+        self.send_response(200 if out else 204)
+        self.send_header('Content-Length', str(len(out)))
+        self.end_headers()
+        self.wfile.write(out)
+
+    def log_message(self, *a):
+        pass
+
+
+board = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Board)
+threading.Thread(target=board.serve_forever, daemon=True).start()
+(HOME/'key').write_text('none')
+(HOME/'environment-id').write_text('env-1')
+(HOME/'config.json').write_text(json.dumps(dict(url=f'http://127.0.0.1:{board.server_port}', t3=str(HOME), every=1.5, linger=6, same={'orchard-films': 'orchard'}, hide=['diary'])))
+(HOME/'orchard/.git').mkdir(parents=True)
+(HOME/'orchard/.git/config').write_text('[remote "origin"]\n\turl = git@github.com:example/Orchard.git\n\tfetch = x\n')
+
+t3 = sqlite3.connect(HOME/'statev2.sqlite', isolation_level=None, check_same_thread=False)
+t3.executescript('''
+create table projection_projects (project_id, title, workspace_root, project_icon_json, deleted_at);
+create table orchestration_v2_projection_threads (thread_id, project_id, title, created_at, updated_at, archived_at, deleted_at, payload_json);
+create table orchestration_v2_projection_runs (thread_id, status, requested_at, completed_at, ordinal, payload_json);
+create table orchestration_v2_projection_subagents (child_thread_id, status, started_at, updated_at);''')
+iso = lambda ago=0: time.strftime('%Y-%m-%dT%H:%M:%S.123Z', time.gmtime(time.time() - ago))
+for p in [('p1', 'The Orchard', HOME/'orchard', None), ('p2', 'Orchard films', HOME, None), ('p3', 'Diary', HOME, None), ('p4', 'Soup & bread', HOME, '{"kind":"emoji","emoji":"🍲"}')]:
+    t3.execute('insert into projection_projects values (?, ?, ?, ?, null)', (p[0], p[1], str(p[2]), p[3]))
+
+
+def thread(id, project, title, parent=None, status='completed', ago=60, archived=None, deleted=None):
+    t3.execute('insert into orchestration_v2_projection_threads values (?, ?, ?, ?, ?, ?, ?, ?)', (id, project, title, iso(ago + 60), iso(ago), archived, deleted, json.dumps(dict(lineage=dict(parentThreadId=parent), modelSelection=dict(model='m')))))
+    t3.execute("insert into orchestration_v2_projection_runs values (?, ?, ?, ?, 1, '{}')", (id, status, iso(ago), None if status == 'running' else iso(ago)))
+
+
+thread('boss', 'p1', 'Harvest', status='running')
+thread('film', 'p2', 'Cut the film', 'boss')
+thread('secret', 'p3', 'Dear diary')
+thread('soup', 'p4', 'Stir', status='failed')
+thread('old', 'p1', 'Old', ago=200000)
+thread('gone', 'p1', 'Deleted thread', deleted=iso(30))
+thread('away', 'p1', 'Put away', ago=200000, archived=iso(30))
+
+
+def agent(thread='boss'):
+    return subprocess.Popen([sys.executable, PROGRAM, 'mcp'], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=dict(os.environ, T3CODE_THREAD_ID=thread))
+
+
+def reporters():
+    rows = subprocess.run(['ps', '-axo', 'pid=,ppid=,command='], capture_output=True, text=True).stdout.splitlines()
+    return [tuple(map(int, r.split()[:2])) for r in rows if r.endswith(f'{HOME}/coord.py watch') or r.endswith(f'{Path(PROGRAM).resolve()} watch')]
+
+
+def until(true, most, what):
+    end = time.time() + most
+    while not true():
+        assert time.time() < end, what
+        time.sleep(.1)
+
+
+def is_(a, b):
+    assert a == b, f'\n  got      {a!r}\n  expected {b!r}'
+
+
+agents = [agent(), agent('film')]
+try:
+    until(lambda: got, 8, 'No report')
+    time.sleep(2)
+    is_(len(reporters()), 1)
+    first = got[0]
+    is_({t['id']: (t['project'], t['state'], t['parent'], t['title'], t.get('how')) for t in first['threads']}, dict(
+        boss=('orchard', 'working', None, 'Harvest', None), film=('orchard', 'idle', 'boss', 'Cut the film', None), soup=('soup-bread', 'failed', None, 'Stir', None),
+        gone=('orchard', 'idle', None, None, 'deleted'), away=('orchard', 'idle', None, 'Put away', 'archived')))
+    is_(first['projects'], dict(orchard=dict(key='orchard', name='The Orchard', repo='example/Orchard', icon=None), **{'soup-bread': dict(key='soup-bread', name='Soup & bread', repo=None, icon='🍲')}))
+
+    def ask(a):
+        a.stdin.write(json.dumps(dict(jsonrpc='2.0', id=7, method='tools/call', params=dict(name='now', arguments={}))) + '\n')
+        a.stdin.flush()
+        return json.loads(a.stdout.readline())
+    is_(ask(agents[1])['id'], 7)
+    is_([(g['project'], g['agent']) for g in got if g['path'] == '/mcp'], [('orchard', 'film')])
+    quiet = agent('secret')
+    agents.append(quiet)
+    assert 'off the board' in ask(quiet)['result']['content'][0]['text']
+    is_(len([g for g in got if g['path'] == '/mcp']), 1)
+
+    # The agent whose program reports is killed. The report goes on, and another agent's program takes over.
+    pid, parent = reporters()[0]
+    owner = next(a for a in agents if a.pid == parent)
+    owner.kill()
+    owner.wait()
+    before = len(got)
+    until(lambda: reporters() and reporters()[0][0] != pid and len(reporters()) == 1, 14, 'Nobody took over')
+    # The last agents go, and what they were doing ends a moment later. The report says so and ends too.
+    for a in agents:
+        a.poll() is None and a.stdin.close()
+    end = time.time()
+    time.sleep(1)
+    t3.execute("update orchestration_v2_projection_runs set status = 'completed', completed_at = ? where thread_id = 'boss'", (iso(),))
+    until(lambda: not reporters(), 6, 'The report goes on without an agent')
+    is_([t['state'] for t in got[-1]['threads'] if t['id'] == 'boss'], ['idle'])
+    assert len(got) > before
+    print(f'All good. The report ended {time.time() - end:.1f} s after the last agent')
+finally:
+    for a in agents:
+        a.poll() is None and a.kill()
+    print((HOME/'watch.log').read_text() if (HOME/'watch.log').exists() else '', end='')
+    shutil.rmtree(HOME)
