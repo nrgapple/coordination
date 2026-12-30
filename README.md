@@ -57,6 +57,7 @@ That prints the key once and ends an older one. The database keeps only its hash
 deploy/release check          # the server's tests in an empty database on the server, with what lies here
 tests/watch.py                # the report: one per computer, also after a kill, and none without an agent
 tests/safari                  # on a Mac: does the page stay where it was scrolled when something changes
+tests/fold                    # on a Mac, in an iPhone's engine: does it recover when folding the phone leaves it magnified
 tests/look 390 844 out.png    # a photo of the page with made-up data. 858 578 is an unfolded iPhone in Safari
 tests/look 858 578 - --taps   # taps through the page and prints what worked
 deploy/release                # tests, then installs what is on main and pushed

@@ -585,15 +585,15 @@ async function settled() {
   const mine = settled.last = {}, view = document.querySelector("meta[name=viewport]")
   await nap(500)
   document.body.toggleAttribute("data-large", large())
-  if (!large()) sessionStorage.removeItem("fresh")
   if (settled.last !== mine || !large() || fingers.size || !matchMedia("(pointer: coarse)").matches) return
   view.content = "width=device-width, initial-scale=1, maximum-scale=1"
   await nap(300)
   view.content = "width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no"
   await nap(300)
   document.body.toggleAttribute("data-large", large())
-  if (!large() || fingers.size || sessionStorage.getItem("fresh")) return     // once, or it might go on for ever
-  sessionStorage.setItem("fresh", "1")
+  const lately = JSON.parse(sessionStorage.getItem("fresh") || "[]").filter(t => t > Date.now() - 20000)
+  if (!large() || fingers.size || lately.length > 2) return     // if it never helped, it would go on for ever
+  sessionStorage.setItem("fresh", JSON.stringify([...lately, Date.now()]))
   location.replace(`${location.pathname}?${Date.now().toString(36)}${location.hash}`)
 }
 if (location.search) history.replaceState(null, "", location.pathname + location.hash)

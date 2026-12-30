@@ -1,0 +1,24 @@
+#!/bin/bash
+# Does the page put itself right when Safari leaves it magnified, as it does when a folding phone is opened or closed? In the engine
+# of an iPhone (Mac Catalyst has the same one) in a small window on a Mac. It needs no simulator. The window has to be seen: one that
+# is covered draws nothing.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+dir=$(mktemp -d); server=; trap '[ -z "$server" ] || { kill $server; wait $server 2>/dev/null || true; }; rm -rf "$dir"' EXIT
+python3 "$here/page.py" "$dir/page.html" --keep across=1,details=0,doing=1
+python3 - "$dir/page.html" <<'P'     # a Mac has no finger
+import sys
+s = open(sys.argv[1]).read()
+at = s.index('<meta charset')
+open(sys.argv[1], 'w').write(s[:at] + '<script>{ const was = matchMedia.bind(window); window.matchMedia = q => q === "(pointer: coarse)" ? { matches: true } : was(q) }</script>' + s[at:])
+P
+sdk=$(xcrun --sdk macosx --show-sdk-path) app="$dir/Fold.app/Contents"; mkdir -p "$app/MacOS"
+cat > "$app/Info.plist" <<'P'
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>test.fold</string><key>CFBundleExecutable</key><string>Fold</string><key>CFBundleName</key><string>Fold</string><key>CFBundlePackageType</key><string>APPL</string><key>CFBundleVersion</key><string>1</string><key>LSMinimumSystemVersion</key><string>14.0</string><key>UIDeviceFamily</key><array><integer>2</integer></array><key>NSAppTransportSecurity</key><dict><key>NSAllowsArbitraryLoads</key><true/></dict><key>UIApplicationSceneManifest</key><dict><key>UIApplicationSupportsMultipleScenes</key><false/></dict></dict></plist>
+P
+swiftc -swift-version 5 -parse-as-library -target "$(uname -m)-apple-ios17.0-macabi" -sdk "$sdk" -Fsystem "$sdk/System/iOSSupport/System/Library/Frameworks" -I "$sdk/System/iOSSupport/usr/lib/swift" -L "$sdk/System/iOSSupport/usr/lib/swift" "$here/fold.swift" -o "$app/MacOS/Fold"
+codesign -s - -f "$dir/Fold.app" 2>/dev/null
+port=$((20000 + RANDOM % 20000)); python3 -m http.server $port --bind 127.0.0.1 --directory "$dir" >/dev/null 2>&1 & server=$!
+sleep 1
+"$app/MacOS/Fold" "http://127.0.0.1:$port/page.html" 2> >(grep -v sandbox_extension >&2)
