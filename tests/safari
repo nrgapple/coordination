@@ -1,0 +1,8 @@
+#!/bin/bash
+# Does the page stay where the reader scrolled it when something changes? In the engine of Safari, on a Mac, without a window.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+dir=$(mktemp -d); trap 'rm -rf "$dir"' EXIT
+python3 "$here/page.py" "$dir/page.html" --keep finished=24
+swiftc "$here/safari.swift" -o "$dir/safari"
+"$dir/safari" "$dir/page.html"

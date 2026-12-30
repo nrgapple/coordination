@@ -114,18 +114,24 @@ def lock():
 
 
 def keep_watch():
-    """Starts the report if nobody on this computer sends one. It is a process of its own, tied to this one by its stdin,
-    because an agent that is closed or killed takes its MCP server along, and that is just when something has to be told."""
-    reporter = None
+    """Starts the report if nobody on this computer sends one. It is a process of its own, tied to this one by its stdin:
+    when this one ends, the report tells how the agent's last turn ended and ends too, after LINGER seconds at the most.
+    T3 ends an agent together with all its descendants, so the report is started by a go-between that is gone at once."""
+    tied = []
     while True:
-        if reporter is None or reporter.poll() is not None:
-            held = lock()
-            if held:
-                held.close()
-                own = dict(creationflags=subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP) if WINDOWS else dict(start_new_session=True)
-                reporter = subprocess.Popen([sys.executable, '-I', '-B', str(Path(__file__).resolve()), 'watch'],
-                                            stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, cwd=HERE, **own)
+        held = lock()
+        if held:
+            held.close()
+            tied = [*tied[-3:], start('apart', subprocess.PIPE)]   # whoever lets go of a pipe ends the report behind it
+            tied[-1].wait()
+            time.sleep(EVERY/2)
         time.sleep(EVERY/2)
+
+
+def start(verb, stdin):
+    own = dict(creationflags=subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP) if WINDOWS else dict(start_new_session=True)
+    return subprocess.Popen([sys.executable, '-I', '-B', str(Path(__file__).resolve()), verb],
+                            stdin=stdin, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, cwd=HERE, **own)
 
 
 # ---- what goes on here ----
@@ -384,7 +390,7 @@ def history(project):
 
 
 if __name__ == '__main__':
-    verbs = {'mcp': mcp, 'watch': lambda *a: watch('--once' in a), 'call': call, 'history': history}
+    verbs = {'mcp': mcp, 'watch': lambda *a: watch('--once' in a), 'apart': lambda: start('watch', sys.stdin), 'call': call, 'history': history}
     if len(sys.argv) < 2 or sys.argv[1] not in verbs:
         raise SystemExit(__doc__)
     verbs[sys.argv[1]](*sys.argv[2:])

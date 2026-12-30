@@ -26,7 +26,7 @@ function h(tag, props, ...kids) {
   const e = document.createElement(tag)
   for (const [k, v] of Object.entries(props || {})) {
     if (v == null || v === false) continue
-    if (k.startsWith("on")) e.addEventListener(k.slice(2), v)
+    if (k === "onclick") e.onclick = v
     else e.setAttribute(k, v === true ? "" : v)
   }
   e.append(...kids.flat(9).filter(k => k != null && k !== false && k !== ""))
@@ -93,7 +93,7 @@ function outline() {
   put($("machines"), [1, 2, 3].map(() => h("li", null, h("b", null, bone(75)), h("span", null, bone(60)))))
   put($("filters"), bone(40))
   put($("tree"), h("ul", { class: flat ? "across" : "roots", "data-small": flat && !show.details }, h("li", null, card(), team)))
-  put($("releases"), h("article", { class: "release" }, [40, 90, 75, 90, 60, 90].map(bone)))
+  put($("releases"), h("div", { class: "current" }, h("article", { class: "release" }, [40, 90, 75, 90, 60, 90].map(n => bone(n)))))
 }
 
 // ---- things that copy
@@ -191,10 +191,10 @@ function drawProjects() {
 
 let byId, kids
 const gone = m => m?.seen && now() - m.seen > LOST
-const look = a => a.flag === "blocked" ? "blocked" : a.state === "working" && gone(machine(a.machine)) ? "lost" : a.state !== "idle" ? a.state
+const look = a => a.flag === "blocked" ? "blocked" : a.state === "working" && gone(machine(a.machine)) ? a.flag === "done" ? "done" : "lost" : a.state !== "idle" ? a.state
   : (kids.get(a.id) || []).some(awake) ? "waiting" : a.flag === "done" ? "done" : "idle"
 // Whoever is not awake has finished. The reader decides how far back to see it.
-const awake = a => a.flag === "blocked" || a.state === "working" && !(look(a) === "lost" && now() - a.changed > 3600)
+const awake = a => a.flag === "blocked" || a.state === "working" && look(a) !== "done" && !(look(a) === "lost" && now() - a.changed > 3600)
   || a.leads && now() - a.changed < 86400 || (kids.get(a.id) || []).some(awake)
 const ended = a => a.closed || a.changed
 const seen = a => awake(a) || now() - ended(a) < show.finished * 3600 || opened.has(`A${a.n}`) || (kids.get(a.id) || []).some(seen)
@@ -353,12 +353,14 @@ function listing(p, list) {
 const jobs = list => [...Map.groupBy(list, j => j.split(" for ")[1] || "")].map(([who, js]) => h("span", null, who && h("b", null, who, " "), js.map(j => j.split(" for ")[0]).join(", ")))
 
 function computer(m, list) {
-  const here = list.filter(a => a.machine === m.id && a.state === "working").length
+  const here = list.filter(a => a.machine === m.id && ["working", "lost"].includes(look(a))).length
   const guest = list.find(a => a.uses === m.id && a.machine !== m.id && look(a) === "working")
   const other = state.agents.some(a => a.machine === m.id && a.state === "working")
   const lost = gone(m)
   const does = !m.seen ? "Not connected" : lost ? here ? since(m.seen, "Lost ") : "Quiet" : here ? `${here} working` : guest ? ["Runs for ", who(guest.n)] : other ? "Busy elsewhere" : m.jobs.length ? count(m.jobs.length, "job") : "Quiet"
   const load = !lost && m.load != null && Math.min(100, Math.round(m.load * 100))
+  if (wide.matches) return h("li", { title: `${m.name}: ${here ? `${here} working` : m.seen ? "quiet" : "not connected"}${load !== false ? `, ${load}% load` : ""}`,
+    "data-live": Boolean(!lost && (here || guest || m.jobs.length)) && "", "data-lost": Boolean(lost && here) && "" }, icon(m.kind), h("b", null, m.name), lost && here ? does : here || (guest || m.jobs.length) && !lost ? h("span", null, here || "busy") : null)
   return h("li", { "data-live": Boolean(!lost && (here || guest || m.jobs.length)) && "", "data-lost": Boolean(lost && here) && "" }, icon(m.kind), h("b", null, m.name), h("span", null, does),
     load !== false && h("progress", { max: 100, value: load, "aria-label": `${load}% load`, title: `${load}% load` }))
 }
@@ -373,12 +375,11 @@ function turn() {
 
 function drawAgents() {
   const list = state.agents.filter(inside)
-  put($("machines"), state.machines.map(m => computer(m, list)),
-    state.machines.filter(m => m.jobs.length && !gone(m)).map(m => h("li", { class: "jobs" }, at(m.id), jobs(m.jobs))))
-  const busy = list.filter(a => look(a) === "working").length
-  const flat = across(), places = state.machines.map(m => [m, list.filter(a => a.machine === m.id && look(a) === "working").length]).filter(([, n]) => n)
+  const does = state.machines.filter(m => m.jobs.length && !gone(m)).map(m => [at(m.id), jobs(m.jobs)])
+  put($("machines"), state.machines.map(m => computer(m, list)), !wide.matches && does.map(d => h("li", { class: "jobs" }, d)))
+  const busy = list.filter(a => look(a) === "working").length, flat = across()
   document.body.toggleAttribute("data-across", flat)
-  put($("filters"), h("p", null, !busy ? "Nobody is working" : flat ? places.map(([m, n]) => h("span", null, at(m.id), ` ${n}`)) : `${busy} working`),
+  put($("filters"), wide.matches && does.length ? h("p", { class: "jobs" }, does) : h("p", null, state.releases.some(r => r.project === pick) ? "" : busy ? `${busy} working` : "Nobody is working"),   // else the tab says it
     h("button", { "aria-pressed": String(show.subagents), "data-key": "show subagents", onclick: () => choose("subagents", !show.subagents) }, icon(show.subagents ? "on" : "off"), "Subagents"),
     h("div", { class: "seg", role: "group", "aria-label": "Show finished agents" }, h("span", null, "Finished"),
       HOURS.map(([n, label]) => h("button", { "aria-pressed": String(show.finished === n), "data-key": `finished ${n}`, onclick: () => choose("finished", n) }, label))),
@@ -460,8 +461,8 @@ function drawReleases() {
   const [live, ...old] = list.filter(r => r.phase === "live")
   const some = opened.has("history") ? old : old.slice(0, 12)
   put($("releases"),
-    next.map(coming),
-    live && release(live, true, () => [live.note && h("p", { class: "note" }, live.note), live.items.length > 0 && things(live)]),
+    h("div", { class: "current" }, next.map(coming),
+      live && release(live, true, () => [live.note && h("p", { class: "note" }, live.note), live.items.length > 0 && things(live)])),
     old.length > 0 && h("div", { class: "history" }, h("h2", null, "Earlier releases"),
       [...Map.groupBy(some, r => day(r.live_at || r.since))].map(([name, list]) => [h("h3", null, name), h("ol", null, list.map(past))]),
       some.length < old.length && h("button", { "data-key": "history", onclick: () => fold("history", drawReleases) }, `Show ${old.length - some.length} more`)))
@@ -473,11 +474,33 @@ function drawReleases() {
 
 // ---- the page
 
-// Swaps the contents and gives the focus back to what had it.
+// Shows new contents by changing only what differs. Swapping everything made Safari jump to the top, because for a moment the
+// page was empty, and it took the focus and the finger's hold away.
 function put(box, ...kids) {
   const key = box.contains(document.activeElement) && document.activeElement.dataset.key
-  box.replaceChildren(...kids.flat(9).filter(Boolean))
-  if (key) box.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus({ preventScroll: true })
+  match(box, kids.flat(9).filter(Boolean))
+  if (key && document.activeElement?.dataset.key !== key) box.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus({ preventScroll: true })
+}
+const mark = e => e.id || e.dataset?.key || ""
+const alike = (a, b) => a.nodeName === b.nodeName && mark(a) === mark(b)
+function match(box, kids) {
+  let at = box.firstChild
+  for (const kid of kids.map(k => k.nodeType ? k : document.createTextNode(k))) {
+    let old = at
+    if (old && !alike(old, kid)) {   // one with a name of its own may have moved
+      old = null
+      if (mark(kid)) for (let e = at.nextSibling; e && !old; e = e.nextSibling) if (alike(e, kid)) old = e
+    }
+    if (!old) { box.insertBefore(kid, at); continue }
+    if (old === at) at = at.nextSibling
+    else box.insertBefore(old, at)
+    if (old.nodeType !== 1) { if (old.data !== kid.data) old.data = kid.data; continue }
+    for (const { name } of [...old.attributes]) if (!kid.hasAttribute(name)) old.removeAttribute(name)
+    for (const { name, value } of kid.attributes) if (old.getAttribute(name) !== value) name === "style" ? old.style.cssText = value : old.setAttribute(name, value)
+    old.onclick = kid.onclick
+    match(old, [...kid.childNodes])
+  }
+  while (at) { const next = at.nextSibling; at.remove(); at = next }
 }
 
 function drawNeeds() {
@@ -552,6 +575,11 @@ function side(open, chosen) {
   if (chosen && wide.matches) kept.set("side", open ? "open" : "shut")
   if (chosen && open && !wide.matches) $("projects").querySelector("[aria-current]")?.focus()
 }
+// Where there is room, the two views and the computers stand in the line with the name.
+function arrange() {
+  if (wide.matches) $("name").after($("halves"), $("machines"))
+  else { document.querySelector("main").before($("halves")); $("agents").prepend($("machines")) }
+}
 const rest = () => side(wide.matches && (kept.get("side") ?? (innerWidth < 1200 ? "shut" : "open")) === "open")
 
 $("menu").append(icon("panel"))
@@ -562,11 +590,12 @@ $("projects").addEventListener("click", e => { if (e.target.closest("a") && !wid
 addEventListener("keydown", e => {
   if (e.key === "Escape" && !wide.matches && document.body.dataset.side === "open") { side(false); $("menu").focus() }
 })
-wide.addEventListener("change", () => { rest(); if (state) draw() })
+wide.addEventListener("change", () => { arrange(); rest(); if (state) draw() })
 addEventListener("hashchange", () => {
   const before = pick
   read(); settle()
   if (pick !== before) { scrollTo(0, 0); $("tree").scrollTo(0, 0) }
+  else if (wide.matches) scrollTo(0, 0)
   else {   // begin the other half at its top, under the tabs
     const top = $("halves").previousElementSibling.getBoundingClientRect().bottom + scrollY
     if (scrollY > top) scrollTo(0, top)
@@ -575,6 +604,7 @@ addEventListener("hashchange", () => {
 document.addEventListener("visibilitychange", () => { if (!document.hidden) look_up() })
 new ResizeObserver(() => { if (state && room() !== columns) drawAgents() }).observe($("tree"))
 setInterval(tick, 1000)
+arrange()
 rest()
 read()
 outline()

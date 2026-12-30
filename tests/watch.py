@@ -3,12 +3,13 @@
 
   tests/watch.py
 
-Runs agent/coord.py against a small T3 database and a server that writes down what it gets. Takes about 20 seconds.
+Runs agent/coord.py against a small T3 database and a server that writes down what it gets. Takes about 25 seconds.
 """
 import http.server
 import json
 import os
 import shutil
+import signal
 import sqlite3
 import subprocess
 import sys
@@ -89,9 +90,21 @@ def is_(a, b):
     assert a == b, f'\n  got      {a!r}\n  expected {b!r}'
 
 
-agents = [agent(), agent('film')]
+def end(a):
+    """As T3 does it: the agent and everything that descends from it, at once."""
+    rows = [r.split() for r in subprocess.run(['ps', '-axo', 'pid=,ppid='], capture_output=True, text=True).stdout.splitlines()]
+    below = [a.pid]
+    for pid in below:
+        below += [int(p) for p, parent in rows if int(parent) == pid]
+    for pid in below:
+        os.kill(pid, signal.SIGKILL)
+    a.wait()
+
+
+agents = [agent()]
 try:
     until(lambda: got, 8, 'No report')
+    agents.append(agent('film'))
     time.sleep(2)
     is_(len(reporters()), 1)
     first = got[0]
@@ -111,23 +124,21 @@ try:
     assert 'off the board' in ask(quiet)['result']['content'][0]['text']
     is_(len([g for g in got if g['path'] == '/mcp']), 1)
 
-    # The agent whose program reports is killed. The report goes on, and another agent's program takes over.
-    pid, parent = reporters()[0]
-    owner = next(a for a in agents if a.pid == parent)
-    owner.kill()
-    owner.wait()
+    # The agent whose program started the report is ended. The report goes on, and another agent's program takes over.
+    pid, _ = reporters()[0]
+    end(agents[0])
     before = len(got)
-    until(lambda: reporters() and reporters()[0][0] != pid and len(reporters()) == 1, 14, 'Nobody took over')
-    # The last agents go, and what they were doing ends a moment later. The report says so and ends too.
-    for a in agents:
-        a.poll() is None and a.stdin.close()
-    end = time.time()
+    until(lambda: [r[0] != pid for r in reporters()] == [True], 20, 'Nobody took over')
+    # The last agents are ended, and T3 writes down a moment later how their turns ended. The report says so and ends too.
+    for a in agents[1:]:
+        end(a)
+    ended = time.time()
     time.sleep(1)
     t3.execute("update orchestration_v2_projection_runs set status = 'completed', completed_at = ? where thread_id = 'boss'", (iso(),))
     until(lambda: not reporters(), 6, 'The report goes on without an agent')
     is_([t['state'] for t in got[-1]['threads'] if t['id'] == 'boss'], ['idle'])
     assert len(got) > before
-    print(f'All good. The report ended {time.time() - end:.1f} s after the last agent')
+    print(f'All good. The report ended {time.time() - ended:.1f} s after the last agent')
 finally:
     for a in agents:
         a.poll() is None and a.kill()

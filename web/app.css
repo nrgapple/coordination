@@ -126,7 +126,6 @@ main > * { min-width: 0 }
 
 #filters { display: flex; align-items: center; justify-content: flex-end; gap: .45rem; padding: .9rem 0 .7rem }
 #filters p { flex: 1; font-size: .85rem; color: var(--muted) }
-[data-releases] #filters p { display: none }   /* the tab above says it */
 #filters button { display: flex; align-items: center; gap: .35rem; background: none; color: var(--muted) }
 #filters button[aria-pressed=true] { color: var(--ink); background: var(--panel) }
 #filters [aria-pressed=true] .icon { color: var(--lead) }
@@ -279,6 +278,7 @@ progress::-moz-progress-bar { background: var(--tone) }
 [data-state=ready] .mark, [data-state=merged] .mark, [data-state=live] .mark { background: var(--go); border-color: var(--go) }
 .tally + .items { margin-top: -.35rem }
 
+.current { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; align-content: start }
 .history h2 { font-size: 1.02rem; letter-spacing: -.015em; padding: .4rem 0 0 }
 .history h3 { font-size: .78rem; font-weight: 600; color: var(--muted); padding: .7rem 0 .2rem }
 .history ol { border-top: 1px solid var(--line) }
@@ -305,29 +305,27 @@ progress::-moz-progress-bar { background: var(--tone) }
 #toast { position: fixed; left: 50%; bottom: 1.5rem; translate: -50% 0; width: auto; max-width: calc(100% - 2rem); padding: .6rem 1rem; border-radius: 9px; background: var(--ink); color: var(--bg); font-size: .9rem; opacity: 0; pointer-events: none; transition: opacity .15s }
 #toast.on { opacity: 1 }
 
-/* Room for both halves beside each other: from an unfolded phone (about 860 by 580) up. The page scrolls as one everywhere: a
-   frame with panes that scroll by themselves gets stuck in Safari on a phone as soon as a finger moves the frame. */
-@container page (min-width: 46rem) {
-  [data-releases] #halves { display: none }
-  [data-releases] main { display: grid; grid-template-columns: minmax(0, 1fr) clamp(18.5rem, 34%, 27rem); gap: 1.25rem }
-  [data-releases] #agents { display: block }
-  [data-releases] #releases { display: grid }
-  [data-releases] #filters p { display: block }
-}
-@container page (min-width: 70rem) {
-  [data-releases] main { gap: 2.25rem }
-}
-@container agents (min-width: 44rem) {
-  #machines > li:not(.jobs) { grid-template-columns: auto auto minmax(0, 1fr); gap: 0 .5rem; padding: .55rem .75rem .6rem; font-size: .85rem }
-  #machines > li:not(.jobs) > b { grid-column: 2 }
-  #machines li:not(.jobs) > span { text-align: right }
-  #machines > li > .icon { width: 1.25rem; height: 1.25rem }
-}
 @media (min-width: 48rem) {
   body { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start }
   #side { position: sticky; inset: 0 auto auto; width: 15.5rem; height: 100dvh; translate: none; visibility: visible; transition: none }
   #veil { display: none }
   #page > * { width: calc(100% - clamp(1.5rem, 4vw, 3rem)) }
+  header { gap: .9rem }
+  h1 { flex: 0 1 auto; min-width: 4rem }
+  #menu { margin-right: -.4rem }
+  /* Two words in one frame, like the choice of finished agents below. */
+  #halves { position: static; flex: none; margin: 0; padding: 2px; background: var(--side); border: 1px solid var(--line); border-radius: 9px }
+  #halves a { flex: none; display: flex; align-items: center; min-height: 2rem; padding: 0 .75rem; margin: 0; font-size: .87rem; border: none; border-radius: 7px }
+  #halves a[aria-current] { background: var(--line) }
+  #halves span { display: none; margin-left: .45rem }
+  #machines { display: flex; flex: 1; justify-content: flex-end; gap: 1rem; min-width: 0 }
+  #machines > li:not(.jobs) { display: flex; align-items: center; gap: .3rem; padding: 0; border: none; background: none; white-space: nowrap }
+  #machines > li:not(.jobs) > b { display: none; font-weight: 400; color: var(--muted) }
+  #machines time { color: var(--orange) }
+  #filters { padding: .2rem 0 .8rem }
+  #filters p { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+  #filters .jobs > span { margin-right: .7rem }
+  [data-half=releases] main { padding-top: .2rem }
   #needs > * { display: flex; gap: .7rem; padding: .5rem .85rem }
   #needs span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
   #needs b { flex: none }
@@ -341,10 +339,7 @@ progress::-moz-progress-bar { background: var(--tone) }
 #filters #turn { display: none; padding: .5rem; font-size: 1rem }
 @media (min-width: 48rem) {
   #filters #turn { display: flex }
-  [data-across] main { display: block }
-  [data-across] :is(#releases, #machines, #everything) { display: none }
-  [data-across] #filters { padding-top: .1rem }
-  [data-across] #filters p { display: flex; gap: .2rem .8rem; font-size: .8rem; min-width: 0; overflow: hidden; white-space: nowrap }
+  [data-across] #everything { display: none }
   [data-across] #tree { overflow: auto hidden; padding: .2rem .5rem 1.5rem 0; scrollbar-width: thin; scrollbar-color: var(--line) transparent }
 }
 .across { --all: 100cqi; --wide: clamp(13rem, calc((var(--all) - .6rem) / var(--deep, 2) - var(--out) - var(--arm)), 19rem); --out: .8rem; --arm: 1.8rem; display: grid; gap: 1rem; width: max-content }
@@ -406,6 +401,15 @@ progress::-moz-progress-bar { background: var(--tone) }
 
 @media (max-height: 42rem) {
   .across .head[aria-expanded=false] .now { -webkit-line-clamp: 1; line-clamp: 1 }
+}
+/* An unfolded phone has 760 points for the page, a laptop more than 1100. */
+@container page (min-width: 46rem) {
+  #halves span { display: inline }
+  [data-half=releases] #releases { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 1.5rem }
+  .history h2 { padding-top: 0 }
+}
+@container page (min-width: 62rem) {
+  #machines > li:not(.jobs) > b { display: inline }
 }
 @media (max-height: 42rem) { header { padding: .35rem 0 } #needs:not(:empty) { margin-bottom: .6rem } #filters { padding: .6rem 0 .5rem } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important } }

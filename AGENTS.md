@@ -4,7 +4,8 @@
 - The server runs only what is merged to `main` and pushed, through `deploy/release`, which checks both. Never copy files to it by hand.
 - Judge the page at three sizes: 390 × 844, 858 × 578 (an unfolded iPhone, wide but low) and 1440 × 900. `tests/look` photographs them with made-up data, a stuck agent and running checks included.
 - The colours are Dracula. Greys and the soft red are lighter than the originals, for small text.
-- Keep the page calm: one row of filters, one menu, no further tabs. Projects are switched in the panel on the left.
+- Keep the page calm: one row of filters, one menu, Agents and Releases as the only two views. On a wide screen the views and the computers stand in the line with the name. Projects are switched in the panel on the left.
+- A redraw changes only what differs (`put`, `match`). Never swap whole parts: Safari then jumps to the top. `tests/safari` checks it in Safari's own engine on a Mac, because Chrome does not do that.
 - Whatever is still loading shows its outline (`outline`, `bone` in `web/app.js`), never a word or a wheel. `tests/look … --slow all` and `--slow log` show it.
 - The tree from left to right has two sizes: with details, and without them only title and status on small cards. New facts go into the details.
 - The page scrolls as one. No frame with panes that scroll by themselves: Safari on a phone moves the frame instead and nothing scrolls any more. Only the tree from left to right scrolls sideways. `--taps` checks both.
