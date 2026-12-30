@@ -1,13 +1,19 @@
 // Taps through the page of tests/page.py --taps and leaves what happened as its text.
-setTimeout(async () => {
+setTimeout(() => (async () => {
   const q = x => document.querySelector(x), all = x => [...document.querySelectorAll(x)], wait = ms => new Promise(r => setTimeout(r, ms)), out = {}, copied = []
   const go = async x => { q(x).click(); await wait(40) }
   // Every line ends at the card it leads to, also after something has moved.
-  const lines = () => [all("#wires g:not(.flow) path").length === all("#wood :is(.next, .team) > li").length, all("#wires g:not(.flow) path").every(p => {
+  const lines = () => [all("#wires g:not(.flow, .waits) path").length === all("#wood :is(.next, .team) > li").length, all("#wires g:not(.flow, .waits) path").every(p => {
     const end = p.getPointAtLength(p.getTotalLength()), at = q("#wires").getBoundingClientRect(), card = (document.getElementById(p.dataset.key) || {}).firstElementChild?.getBoundingClientRect()
     return !card || Math.abs(at.left + end.x - card.left) < 1.5 && at.top + end.y > card.top && at.top + end.y < card.bottom
   }), ["go", "flow", "stop", "lost"].map(k => all(`#wires .${k} path`).length)].join(" ")
   out.lines = [lines()]
+  // Who waits for whom, what came of the work, and who changes the same files
+  out.waits = [q("#A20 .meta b").textContent, q("#A20 > .card").dataset.look, q("#A8 .result").textContent.slice(0, 25), all(".clash").map(c => c.closest("li").id).join()].join(" | ")
+  out.warns = all("#needs button").map(b => b.textContent.replace(/\s+/g, " ")).join(" | ")
+  const keepWaits = state.agents.map(a => a.waits); state.agents.find(a => a.n === 3).waits = 20; draw(); out.circle = all("#needs b").map(b => b.textContent).filter(t => t.includes("each other")).join() + " " + q("#A3 > .card").dataset.look
+  state.agents.forEach((a, i) => { a.waits = keepWaits[i] }); const checks = state.agents.find(a => a.n === 20)
+  checks.waits = 13; draw(); out.over = [q("#A20 > .card").dataset.look]; checks.state = "idle"; draw(); out.over.push(q("#A20 .meta b").textContent); checks.state = "working"; checks.waits = 3; draw()
   Object.defineProperty(navigator, "clipboard", { value: { writeText: async t => { copied.push(t) } }, configurable: true })
   q('[data-key="A3"]').focus(); q('[data-key="A3"]').click()
   out.unfolds = !!q("#A3 .more"); out.focusKept = document.activeElement.dataset.key === "A3"
@@ -54,6 +60,12 @@ setTimeout(async () => {
     const wide = box("#A5").width; if (!q("#A3 .more")) await go('[data-key="A3"]')
     await go('[data-key="view Title"]'); out.allFold = !q("#tree .more"); await go('[data-key="A3"]'); out.oneUnfolds = !!q("#A3 .more"); await go('[data-key="A3"]')
     out.small = [box("#A5").width < wide * .8, !q("#A5 .now"), q("#A5 .meta").textContent, all("#tree .card").every(c => c.querySelector(".spot, .at")), CHOSEN.details].join(" "); out.lines.push(lines()); out.calm = !q("#tree .strip") && !!q("#A5 .ring")
+    // The dashed lines go from one card to the other, and nothing on a small card covers its number.
+    const ends = () => all("#wires .waits path[data-key^=waits]").every(p => { const [a, b] = [p.dataset.key.slice(6), state.agents.find(a => a.n === +p.dataset.key.slice(6)).waits].map(n => box("#A" + n)), at = q("#wires").getBoundingClientRect(), n = p.getTotalLength(), [s, e] = [p.getPointAtLength(0), p.getPointAtLength(n)]
+      return [[s, a], [e, b]].every(([v, r]) => Math.min(Math.abs(at.left + v.x - r.left), Math.abs(at.left + v.x - r.right)) < 8 && at.top + v.y > r.top && at.top + v.y < r.bottom) })
+    out.dashed = [all("#wires .waits path").length, ends()].join(" ")
+    out.covered = all("#tree .card:not(.slim) .meta").filter(m => m.lastElementChild.getBoundingClientRect().right > m.closest(".card").querySelector(".pill").getBoundingClientRect().left).map(m => m.closest("li").id)
+    out.makers = all("#tree .maker").map(m => m.className.slice(6)).reduce((n, k) => ({ ...n, [k]: (n[k] || 0) + 1 }), {})
     const on = x => q(x + " .title").textContent, titles = on("#A5"); await go('[data-key="view Doing"]'); out.doing = [titles, on("#A5"), on("#A21"), on("#A2"), !!q("#A2 .none"), CHOSEN.doing].join(" | "); await go('[data-key="view Details"]')
     location.hash = "all"; await wait(40); out.acrossAll = all(".across > .group").length; out.lines.push(lines())
     location.hash = "orchard"; await wait(40); await go('[data-key="across"]'); out.back = !document.body.hasAttribute("data-across") && !!q("#agents").offsetParent
@@ -61,4 +73,4 @@ setTimeout(async () => {
   const small = all("button, nav a").filter(b => b.offsetParent && !b.classList.contains("who") && !b.classList.contains("pill") && b.getBoundingClientRect().height < 32).map(b => b.className + b.textContent.slice(0, 12))
   out.low = small.slice(0, 5); out.sideways = document.documentElement.scrollWidth - innerWidth
   document.body.innerHTML = ""; document.body.textContent = "RESULT " + JSON.stringify(out, null, 1) + JSON.stringify(copied, null, 1) + " END"
-}, 300)
+})().catch(e => { document.body.textContent = "RESULT " + e.stack + " END" }), 300)

@@ -29,6 +29,13 @@ pub fn tell(e: &Value) -> Option<String> {
             if let Some(text) = now["now"].as_str() {
                 said.push(format!("“{text}”"));
             }
+            if let Some(n) = now["waits"].as_i64() {
+                said.push(format!("Waits for A{n}"));
+            }
+            if let Some(with) = now["clash"]["with"].as_str() {
+                let files: Vec<_> = now["clash"]["files"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+                said.push(format!("Changes the same as {with}, and git cannot combine it: {}", files.join(", ")));
+            }
             if changed("title") && !word(&was["title"]).is_empty() {
                 said.push(format!("Renamed from “{}”", word(&was["title"])));
             }

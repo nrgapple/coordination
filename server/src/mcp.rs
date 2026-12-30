@@ -21,11 +21,12 @@ fn tools(machines: &[String]) -> Value {
             "name": "now",
             "description": "Tell the owner in one plain line what you are doing. Replaces your last line. Call at the start, on a change, and at the end or when stuck. Not from subagents inside your own process.",
             "inputSchema": {"type": "object", "additionalProperties": false, "required": ["text", "short"], "properties": {
-                "text": {"type": "string", "description": "Up to 160 characters, no jargon"},
+                "text": {"type": "string", "description": "Up to 160 characters, no jargon, not your own number or title. When done: what changed, what you checked, what is open"},
                 "short": {"type": "string", "description": "The same in 2 to 4 words, for a small card: Cutting dive clips"},
                 "state": {"enum": ["working", "blocked", "done"], "description": "blocked = you need the owner"},
                 "detail": {"type": "string", "description": "Optional: what is found, open or decided"},
                 "issues": {"type": "array", "items": int},
+                "waits_for": {"type": "string", "description": "Agent you cannot go on without, such as A12"},
                 "on": {"enum": machines, "description": "Computer doing the work, if not yours"},
                 "coordinator": {"type": "string", "description": "Only if you are in charge of something others work on: what, e.g. releases. Say it once. Empty = no longer"},
                 "me": {"type": "string", "description": "Your T3 thread id, only if asked for"}
@@ -87,8 +88,9 @@ fn agent_line(now: i64, s: &Value, a: &Value) -> String {
     let quiet = list(&s["machines"]).any(|m| m["id"] == a["machine"] && now - m["seen"].as_i64().unwrap_or(0) > LOST);
     let state = if quiet && state == "working" { "not heard from" } else { state };
     let says = a["now"].as_str().map(|n| format!(": {n} ({})", ago(now, &a["said"]))).unwrap_or_default();
+    let waits = a["waits"].as_i64().map(|n| format!(", waits for A{n}")).unwrap_or_default();
     let leads = a["leads"].as_str().map(|l| format!(", in charge of {l}")).unwrap_or_default();
-    format!("A{} {} {state}{leads}, {}{says}", a["n"], word(&a["machine"]), word(&a["title"]))
+    format!("A{} {} {state}{waits}{leads}, {}{says}", a["n"], word(&a["machine"]), word(&a["title"]))
 }
 
 fn board(s: &Value, project: Option<&str>, id: Option<&str>) -> Result<String, String> {
@@ -147,7 +149,7 @@ async fn call(store: &Store, who: &Caller<'_>, name: &str, a: &Value) -> Result<
             _ if word(&a["text"]).trim().is_empty() => Err("text is missing.".into()),
             None => Err("Pass me = your T3 thread id. In a shell: echo $T3CODE_THREAD_ID".into()),
             Some(id) if id.len() > 400 => Err("That is not a thread id.".into()),
-            Some(id) => Ok(format!("ok, you are A{}", store.now(who.machine, id, who.project, a).await?)),
+            Some(id) => store.now(who.machine, id, who.project, a).await?,
         });
     }
     let project = match (slug(&a["project"]), me) {

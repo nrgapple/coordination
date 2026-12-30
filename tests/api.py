@@ -279,6 +279,38 @@ try:
     for sql in ('delete from log', "update log set who = 'me'", 'truncate log'):
         assert subprocess.run(['psql', '-q', database, '-c', sql], stderr=subprocess.DEVNULL).returncode, sql
 
+    # Two at work: who waits for whom, what they say without their own number, and that they change the same files.
+    def two(**more):
+        t = time.time()
+        watch(threads=[dict(id=id, title=title, state='working', began=t - 60, started=t - 60, changed=t) for id, title in (('one', 'Fences'), ('two', 'Gates'))], **more)
+        return [next(a for a in state()['agents'] if a['id'] == id) for id in ('one', 'two')]
+
+    one, other = (a['n'] for a in two())
+    says = lambda **a: (tool('now', agent='one', **a), next(a for a in state()['agents'] if a['id'] == 'one'))[1]
+    for text, plain in [(f'A{one}: paths (#157)', 'Paths (#157)'), (f'[A{one}] paths', 'Paths'), (f'a{one} – paths', 'Paths'), (f'A{one} paths', 'Paths'), ('Fences: paths', 'Paths'), (f'A{one}: Fences - paths', 'Paths'),
+                        (f'A{one}5 has the paths', f'A{one}5 has the paths'), (f'A{other}: paths', f'A{other}: paths'), ('Fences are up', 'Fences are up'), ('Ölt das Tor', 'Ölt das Tor'), (f'A{one}', f'A{one}'), ('é', 'É')]:
+        is_([says(text=text, short=text)[k] for k in ('now', 'short')], [plain, plain])
+    is_(says(text='Paths', waits_for=f'a{other}').get('waits'), other)
+    assert f'waits for A{other}' in tool('board', id=f'A{one}')[0]
+    is_(log(thing=f'A{one}')[0]['text'], f'“Paths”. Waits for A{other}')
+    for nobody in ('A999', f'A{one}', 'somebody'):
+        is_(tool('now', agent='one', text='Paths', waits_for=nobody), (f'There is no other agent {nobody}.', True))
+    is_(says(text='Paths on').get('waits'), None)
+    is_(tool('now', agent='one', text='Paths', waits_for='A1'), (f'ok, you are A{one}. A1 is not at work any more', False))
+    is_(two()[0].get('waits'), 1)
+    watch(threads=[dict(id='one', title='Fences', state='working', began=time.time() + 1, changed=t)])
+    is_(two()[0].get('waits'), None)     # a new turn, and it goes on
+    is_(says(text='Paths', state='done', waits_for=f'A{other}').get('waits'), None)
+    assert 'The owner sees only this line' in tool('now', agent='one', text='Done', state='done')[0]
+    is_(tool('now', agent='one', text='Both fences stand, looked at in three lights, the gate is open', state='done')[0], f'ok, you are A{one}')
+    for sure in ([], ['src/fence.rs'], ['src/fence.rs']):
+        two(clashes=[dict(who=['one', 'two'], files=['src/fence.rs', 'src/gate.rs'], sure=sure)])
+    is_([m['clashes'] for m in state()['machines'] if m['id'] == 'mini'], [[dict(who=['one', 'two'], files=['src/fence.rs', 'src/gate.rs'], sure=['src/fence.rs'])]])
+    is_([[e['text'] for e in log(thing=f'A{a}') if 'the same as' in e['text']] for a in (one, other)], [[f'Changes the same as A{b}, and git cannot combine it: src/fence.rs'] for b in (other, one)])
+    is_(tool('now', agent='two', text='Hinges')[0], f'ok, you are A{other}. A{one} changes the same, git cannot combine it: src/fence.rs')
+    two()
+    is_(tool('now', agent='two', text='Hinges')[0], f'ok, you are A{other}')
+
     # Nothing new is said without a body, and leaving ends the session.
     tag = http('/api/state', Cookie=cookie)[1]['ETag']
     is_(http('/api/state', Cookie=cookie, If_None_Match=tag)[0], 304)

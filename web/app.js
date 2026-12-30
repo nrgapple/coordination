@@ -4,7 +4,7 @@
 const STEPS = [["planned", "Planned"], ["combining", "Combining"], ["testing", "Testing"], ["passed", "Passed"], ["live", "Live"]]
 const PHASE = { planned: "Planned", combining: "Combining", testing: "In testing", failed: "Checks failed", passed: "Checks passed", deploying: "Deploying", live: "Live" }
 const ITEM = { planned: "Planned", working: "In work", ready: "Ready", merged: "Merged", live: "Live" }
-const STATE = { working: "Working", waiting: "Waiting for its agents", lost: "Not heard from", idle: "Idle", failed: "Failed", stopped: "Stopped", blocked: "Stuck", done: "Done" }
+const STATE = { working: "Working", waits: "Waits", waiting: "Waiting for its agents", lost: "Not heard from", idle: "Idle", failed: "Failed", stopped: "Stopped", blocked: "Stuck", done: "Done" }
 const LOST = 150   // seconds after which a computer counts as gone. The server has the same number.
 const $ = id => document.getElementById(id)
 
@@ -47,6 +47,7 @@ function icon(name) {
     mini: "M2.500 5.500h11v5.500h-11zM5 13h6",
     laptop: "M3.500 4h9v6.500h-9zM1.500 12.500h13",
     tower: "M4.500 2h7v12h-7zM7 5h2M7 7.500h2M8 11.500h.01",
+    warn: "M8 2.500 14.500 13.500h-13zM8 6.500v3.500M8 11.800h.01",
     more: "M6 4l4 4-4 4",
     log: "M8 4.500V8l2.500 1.500M2.500 8a5.500 5.500 0 1 0 1.700-4L2.500 5.500M2.500 2.500v3h3",
     pick: "M8 2.500 13.500 8 8 13.500 2.500 8z",
@@ -58,6 +59,16 @@ function icon(name) {
     all: "M3 3h4v4H3zM9 3h4v4H9zM3 9h4v4H3zM9 9h4v4H9z",
   }
   return svg("svg", { viewBox: "0 0 16 16", "aria-hidden": "true", class: `icon i-${name}` }, svg("path", { d: paths[name] || paths.laptop }))
+}
+
+// Whose model an agent runs on. The two marks are from Simple Icons and belong to Anthropic and OpenAI.
+const MAKERS = {
+  claude: ["Claude", /^claude/, "m4.7144 15.9555 4.7174-2.6471.079-.2307-.079-.1275h-.2307l-.7893-.0486-2.6956-.0729-2.3375-.0971-2.2646-.1214-.5707-.1215-.5343-.7042.0546-.3522.4797-.3218.686.0608 1.5179.1032 2.2767.1578 1.6514.0972 2.4468.255h.3886l.0546-.1579-.1336-.0971-.1032-.0972L6.973 9.8356l-2.55-1.6879-1.3356-.9714-.7225-.4918-.3643-.4614-.1578-1.0078.6557-.7225.8803.0607.2246.0607.8925.686 1.9064 1.4754 2.4893 1.8336.3643.3035.1457-.1032.0182-.0728-.164-.2733-1.3539-2.4467-1.445-2.4893-.6435-1.032-.17-.6194c-.0607-.255-.1032-.4674-.1032-.7285L6.287.1335 6.6997 0l.9957.1336.419.3642.6192 1.4147 1.0018 2.2282 1.5543 3.0296.4553.8985.2429.8318.091.255h.1579v-.1457l.1275-1.706.2368-2.0947.2307-2.6957.0789-.7589.3764-.9107.7468-.4918.5828.2793.4797.686-.0668.4433-.2853 1.8517-.5586 2.9021-.3643 1.9429h.2125l.2429-.2429.9835-1.3053 1.6514-2.0643.7286-.8196.85-.9046.5464-.4311h1.0321l.759 1.1293-.34 1.1657-1.0625 1.3478-.8804 1.1414-1.2628 1.7-.7893 1.36.0729.1093.1882-.0183 2.8535-.607 1.5421-.2794 1.8396-.3157.8318.3886.091.3946-.3278.8075-1.967.4857-2.3072.4614-3.4364.8136-.0425.0304.0486.0607 1.5482.1457.6618.0364h1.621l3.0175.2247.7892.522.4736.6376-.079.4857-1.2142.6193-1.6393-.3886-3.825-.9107-1.3113-.3279h-.1822v.1093l1.0929 1.0686 2.0035 1.8092 2.5075 2.3314.1275.5768-.3218.4554-.34-.0486-2.2039-1.6575-.85-.7468-1.9246-1.621h-.1275v.17l.4432.6496 2.3436 3.5214.1214 1.0807-.17.3521-.6071.2125-.6679-.1214-1.3721-1.9246L14.38 17.959l-1.1414-1.9428-.1397.079-.674 7.2552-.3156.3703-.7286.2793-.6071-.4614-.3218-.7468.3218-1.4753.3886-1.9246.3157-1.53.2853-1.9004.17-.6314-.0121-.0425-.1397.0182-1.4328 1.9672-2.1796 2.9446-1.7243 1.8456-.4128.164-.7164-.3704.0667-.6618.4008-.5889 2.386-3.0357 1.4389-1.882.929-1.0868-.0062-.1579h-.0546l-6.3385 4.1164-1.1293.1457-.4857-.4554.0608-.7467.2307-.2429 1.9064-1.3114Z"],
+  openai: ["OpenAI", /^(gpt|codex|o\d)/, "M22.2819 9.8211a5.9847 5.9847 0 0 0-.5157-4.9108 6.0462 6.0462 0 0 0-6.5098-2.9A6.0651 6.0651 0 0 0 4.9807 4.1818a5.9847 5.9847 0 0 0-3.9977 2.9 6.0462 6.0462 0 0 0 .7427 7.0966 5.98 5.98 0 0 0 .511 4.9107 6.051 6.051 0 0 0 6.5146 2.9001A5.9847 5.9847 0 0 0 13.2599 24a6.0557 6.0557 0 0 0 5.7718-4.2058 5.9894 5.9894 0 0 0 3.9977-2.9001 6.0557 6.0557 0 0 0-.7475-7.0729zm-9.022 12.6081a4.4755 4.4755 0 0 1-2.8764-1.0408l.1419-.0804 4.7783-2.7582a.7948.7948 0 0 0 .3927-.6813v-6.7369l2.02 1.1686a.071.071 0 0 1 .038.052v5.5826a4.504 4.504 0 0 1-4.4945 4.4944zm-9.6607-4.1254a4.4708 4.4708 0 0 1-.5346-3.0137l.142.0852 4.783 2.7582a.7712.7712 0 0 0 .7806 0l5.8428-3.3685v2.3324a.0804.0804 0 0 1-.0332.0615L9.74 19.9502a4.4992 4.4992 0 0 1-6.1408-1.6464zM2.3408 7.8956a4.485 4.485 0 0 1 2.3655-1.9728V11.6a.7664.7664 0 0 0 .3879.6765l5.8144 3.3543-2.0201 1.1685a.0757.0757 0 0 1-.071 0l-4.8303-2.7865A4.504 4.504 0 0 1 2.3408 7.872zm16.5963 3.8558L13.1038 8.364 15.1192 7.2a.0757.0757 0 0 1 .071 0l4.8303 2.7913a4.4944 4.4944 0 0 1-.6765 8.1042v-5.6772a.79.79 0 0 0-.407-.667zm2.0107-3.0231l-.142-.0852-4.7735-2.7818a.7759.7759 0 0 0-.7854 0L9.409 9.2297V6.8974a.0662.0662 0 0 1 .0284-.0615l4.8303-2.7866a4.4992 4.4992 0 0 1 6.6802 4.66zM8.3065 12.863l-2.02-1.1638a.0804.0804 0 0 1-.038-.0567V6.0742a4.4992 4.4992 0 0 1 7.3757-3.4537l-.142.0805L8.704 5.459a.7948.7948 0 0 0-.3927.6813zm1.0976-2.3654l2.602-1.4998 2.6069 1.4998v2.9994l-2.5974 1.4997-2.6067-1.4997Z"],
+}
+function maker(id) {
+  const [key, [name, , d]] = Object.entries(MAKERS).find(([, [, test]]) => test.test(id)) || [null, []]
+  return key && h("span", { class: `maker ${key}`, role: "img", "aria-label": `${name}, ${model(id)}`, title: `${name}, ${model(id)}` }, svg("svg", { viewBox: "0 0 24 24", "aria-hidden": "true" }, svg("path", { d })))
 }
 
 // ---- words
@@ -197,10 +208,23 @@ function drawProjects() {
 
 let byId, kids
 const gone = m => m?.seen && now() - m.seen > LOST
-const look = a => a.flag === "blocked" ? "blocked" : a.state === "working" && gone(machine(a.machine)) ? a.flag === "done" ? "done" : "lost" : a.state !== "idle" ? a.state
+// Who waits for whom. Asks nothing of look(), because two may wait for each other.
+const waits = a => a.waits != null && a.flag !== "done" && !a.closed && now() - a.said < 86400 && state.agents.find(b => b.n === a.waits)
+const through = b => b.state !== "working" && b.flag !== "blocked" && !waits(b)     // nobody has to wait for them any more
+const waiting = a => through(waits(a)) ? `A${a.waits} has finished` : `Waits for A${a.waits}`
+function circle(a) {
+  const all = [a]
+  for (let b = waits(a); b; b = waits(b)) { if (b === a) return all; if (all.includes(b)) return null; all.push(b) }
+}
+// Who changes the same files as this one.
+const clashes = a => state.machines.flatMap(m => m.clashes || []).filter(c => c.who.includes(a.id)).map(c => ({ ...c, with: byId.get(c.who.find(id => id !== a.id)) })).filter(c => c.with)
+const files = (list, most = 3) => list.slice(0, most).map(f => f.split("/").slice(-2).join("/")).join(", ") + (list.length > most ? ` and ${list.length - most} more` : "")
+
+const look = a => a.flag === "blocked" ? "blocked" : a.state === "working" && gone(machine(a.machine)) ? a.flag === "done" ? "done" : "lost"
+  : waits(a) && (a.state !== "working" || !through(waits(a))) ? "waits" : a.state !== "idle" ? a.state
   : (kids.get(a.id) || []).some(awake) ? "waiting" : a.flag === "done" ? "done" : "idle"
 // Whoever is not awake has finished. The reader decides how far back to see it.
-const awake = a => a.flag === "blocked" || a.state === "working" && look(a) !== "done" && !(look(a) === "lost" && now() - a.changed > 3600)
+const awake = a => a.flag === "blocked" || waits(a) || a.state === "working" && look(a) !== "done" && !(look(a) === "lost" && now() - a.changed > 3600)
   || a.leads && now() - a.changed < 86400 || (kids.get(a.id) || []).some(awake)
 const ended = a => a.closed || a.changed
 const seen = a => awake(a) || now() - ended(a) < show.finished * 3600 || opened.has(`A${a.n}`) || (kids.get(a.id) || []).some(seen)
@@ -261,6 +285,9 @@ function more(a) {
     h("p", { class: "facts" },
       parent ? ["Sent by ", who(parent.n), " ", parent.title] : a.opener ? ["Opened for you by ", byId.has(a.opener) ? who(byId.get(a.opener).n) : "another chat"] : "Started by you", `, ${day(a.started).toLowerCase()} at ${clock(a.started)}`,
       a.said ? [". Last word ", since(a.said, "", " ago")] : "", "."),
+    waits(a) && h("p", { class: "facts" }, through(waits(a)) ? "Waited for " : "Waits for ", who(a.waits), ` ${waits(a).title}`, through(waits(a)) && ", which has finished", "."),
+    clashes(a).map(c => h("p", { class: "facts" }, who(c.with.n), c.sure.length ? [" changes the same, and git cannot combine it: ", h("b", null, files(c.sure, 9)), ". "] : " ",
+      ...(rest => rest.length ? [`${c.sure.length ? "Both also change" : "also changes"} ${files(rest, 9)}, which git can combine.`] : [])(c.files.filter(f => !c.sure.includes(f))))),
     a.issues.length > 0 && h("p", { class: "facts" }, "Issues ", issues(a)),
     h("div", { class: "ids" },
       h("button", { "data-key": `link ${a.n}`, onclick: () => copy(link(a), `A${a.n} with its link`) }, icon("copy"), "Link for a chat"),
@@ -271,21 +298,25 @@ const at = id => h("span", { class: "at", title: place(id) }, icon(machine(id)?.
 // In the tree from left to right every agent shows its computer, there without the name.
 const spot = (id, state) => h("span", { class: "spot", role: "img", "aria-label": `${state ? state + " " : ""}on ${place(id)}`, title: place(id) }, icon(machine(id)?.kind))
 
-// Whoever has finished is one line.
+// Whoever has finished is one line, with a second one for what came of it.
 const how = a => a.how ? { deleted: "Deleted", archived: "Archived" }[a.how] : { failed: "Failed", stopped: "Stopped", lost: "Not heard from" }[look(a)]
+const result = a => a.flag === "done" && a.now && a.now.replace(/^(all )?(done|finished)\s*[:.,;–-]+\s*(\S)/i, (all, x, y, first) => first.toUpperCase())
 const slim = (a, key) => h("div", { class: "card slim", "data-look": look(a) },
   h("button", { class: "head", "aria-expanded": "false", "data-key": key, title: a.title, onclick: () => fold(key, drawAgents) },
-    across() ? spot(a.machine, STATE[look(a)]) : dot(a, look(a)), h("span", { class: "title" }, a.title || "New thread"), how(a) && h("b", null, how(a)), since(ended(a), "", " ago")),
+    across() ? [spot(a.machine, STATE[look(a)]), maker(a.model)] : dot(a, look(a)), h("span", { class: "title" }, across() && !show.details && show.doing && result(a) && (a.short || result(a)) || a.title || "New thread"),
+    how(a) && h("b", null, how(a)), since(ended(a), "", " ago"), result(a) && !(across() && !show.details) && h("span", { class: "result" }, result(a))),
   pill(key, () => link(a)))
 
+// Two change the same files and git cannot combine them: a sign on the corner of both cards.
+const sign = a => (c => c && h("span", { class: "clash", role: "img", "aria-label": `Changes the same as A${c.with.n}`, title: `A${c.with.n} changes the same: ${files(c.sure)}` }, icon("warn")))(clashes(a).find(c => c.sure.length))
 // Only what it is about, or what it is doing, and how it stands, for the tree without details. Whoever has not said what it is
-// doing keeps its title, in grey.
+// doing keeps its title, in grey. That it works is said by the green dot alone: the room is for the computers and the model.
 const small = (a, key, s, doing = show.doing && (a.short || a.now)) => h("div", { class: "card", "data-look": s, "data-leads": Boolean(a.leads) && "" },
   h("button", { class: "head", "aria-expanded": "false", "data-key": key, title: doing ? a.title : a.now || a.title, onclick: () => fold(key, drawAgents) },
     a.leads && h("span", { class: "role" }, icon("pick"), h("span", null, a.leads)),
     h("span", { class: show.doing && !doing ? "title none" : "title" }, h("span", null, doing || a.title || "New thread")),
-    h("span", { class: "meta" }, dot(a, s, true), h("b", null, s === "lost" ? "Lost" : how(a) || STATE[s].split(" for ")[0]), spot(a.machine), a.uses && a.uses !== a.machine && h("span", { class: "uses" }, spot(a.uses)))),
-  pill(key, () => link(a)))
+    h("span", { class: "meta" }, dot(a, s, true), h("b", { class: s === "working" && "unseen" }, s === "lost" ? "Lost" : s === "waits" && through(waits(a)) ? `A${a.waits} done` : how(a) || STATE[s].split(" for ")[0]), spot(a.machine), a.uses && a.uses !== a.machine && h("span", { class: "uses" }, spot(a.uses)), maker(a.model))),
+  pill(key, () => link(a)), sign(a))
 
 function card(a, root) {
   const key = `A${a.n}`, open = opened.has(key), s = look(a), busy = a.state === "working"
@@ -295,9 +326,10 @@ function card(a, root) {
   const flat = across() && !open   // there only what fits on one line
   const meta = [
     (root || across()) && at(a.machine),
-    s !== "working" && h("b", null, how(a) || (flat && s === "waiting" ? "Waiting" : STATE[s])),
+    flat && maker(a.model),
+    s !== "working" && h("b", null, s === "waits" ? waiting(a) : flat && s === "lost" ? "Lost" : how(a) || (flat && s === "waiting" ? "Waiting" : STATE[s])),
     busy ? since(a.began || a.changed) : !(flat && s === "waiting") && since(ended(a), "", " ago"),
-    !flat && model(a.model),
+    !flat && a.model && [maker(a.model), model(a.model)],
     a.uses && a.uses !== a.machine && h("span", { class: "uses" }, !flat && "runs on ", at(a.uses)),
     !flat && a.issues.length > 0 && a.issues.slice(0, 3).map(n => `#${n}`).join(" ") + (a.issues.length > 3 ? " …" : ""),
     !flat && busy && a.now && a.said && now() - a.said > 1500 && since(a.said, "said ", " ago"),
@@ -312,7 +344,7 @@ function card(a, root) {
       a.now ? h("span", { class: "now" }, a.now) : busy && !a.native && h("span", { class: "now none" }, "Has not said what it is doing"),
       h("span", { class: "meta" }, meta.map(m => h("span", null, m))),
       !open && a.steps && strip(a)),
-    pill(key, () => link(a)),
+    pill(key, () => link(a)), sign(a),
     open && more(a))
 }
 
@@ -365,6 +397,16 @@ const you = kids => h("li", { class: "me" }, h("div", { class: "you" }, "You"), 
 
 // The lines from whoever sent somebody to whom they sent, in one picture under the cards. Green towards those at work, with
 // something moving along it, red towards somebody who is stuck, orange towards somebody nobody hears from.
+// A dashed line with a point at its end from whoever waits to whom they wait for, beside the others.
+function dashed(a, box) {
+  const [one, two] = [a.n, a.waits].map(n => $(`A${n}`)?.firstElementChild.getBoundingClientRect())
+  if (!one || !two) return []
+  const right = one.right <= two.left, left = two.right <= one.left, n = v => v.toFixed(1)
+  const x0 = (left ? one.left : one.right) - box.left, x1 = (right ? two.left : two.right) - box.left, way = right ? 1 : -1, bend = right || left ? Math.max(24, Math.abs(x1 - x0) / 2) : 30
+  const y0 = one.top + one.height * (right || left ? .82 : .3) - box.top, y1 = two.top + two.height * (right || left ? .82 : two.top > one.top ? .3 : .7) - box.top, tip = x1 - way * 6
+  return [[`waits ${a.n}`, `M${n(x0)} ${n(y0)}C${n(x0 + (left ? -bend : bend))} ${n(y0)} ${n(tip - way * bend)} ${n(y1)} ${n(tip)} ${n(y1)}`],
+    [`tip ${a.n}`, `M${n(x1)} ${n(y1)}l${-way * 7}-4v8z`]]
+}
 const LINE = { working: "go", blocked: "stop", lost: "lost" }
 function wires() {
   const box = $("wires").getBoundingClientRect(), flat = document.body.hasAttribute("data-across"), lines = { idle: [], lost: [], go: [], stop: [] }
@@ -385,7 +427,7 @@ function wires() {
     lines[kind].push([li.id || `${li.parentElement.parentElement.id} ${li.className}`, d])
   }
   const { idle, lost, go, stop } = lines
-  put($("wires"), Object.entries({ idle, lost, go, flow: go, stop }).map(([kind, list]) =>
+  put($("wires"), Object.entries({ idle, lost, go, flow: go, stop, waits: flat && state ? state.agents.filter(waits).flatMap(a => dashed(a, box)) : [] }).map(([kind, list]) =>
     svg("g", { class: kind, "data-key": kind }, ...list.map(([key, d]) => svg("path", { d, "data-key": key })))))
 }
 
@@ -584,9 +626,14 @@ function match(box, kids) {
 
 function drawNeeds() {
   const from = p => !pick || p !== pick ? ` · ${project(p).name}` : ""
+  const same = state.machines.flatMap(m => m.clashes || []).filter(c => c.sure.length).map(c => [c, ...c.who.map(id => byId.get(id))]).filter(([, a, b]) => a && b)
+  const round = state.agents.map(circle).filter(c => c && c[0].n === Math.min(...c.map(a => a.n)))
   const stuck = state.agents.filter(a => a.flag === "blocked"), bad = state.releases.filter(r => r.phase === "failed")
   put($("needs"),
     stuck.map(a => h("button", { "data-key": `needs ${a.n}`, onclick: () => jump(a.n) }, h("b", null, `A${a.n} is stuck`, from(a.project)), h("span", null, a.now || a.title))),
+    round.map(c => h("button", { "data-key": `round ${c[0].n}`, onclick: () => jump(c[0].n) }, h("b", null, `${c.map(a => `A${a.n}`).join(" and ")} wait for each other`, from(c[0].project)), h("span", null, c.map(a => a.now).filter(Boolean).join(" · ")))),
+    same.map(([c, a, b]) => h("button", { class: "warn", "data-key": `same ${a.n} ${b.n}`, onclick: () => jump(a.n) },
+      h("b", null, `A${Math.min(a.n, b.n)} and A${Math.max(a.n, b.n)} change the same ${c.sure.length === 1 ? "file" : `${c.sure.length} files`}`, from(a.project)), h("span", null, `Git cannot combine ${files(c.sure)}`))),
     bad.map(r => h("a", { href: `#${r.project}/releases` }, h("b", null, `v${r.version} failed its checks`, from(r.project)), h("span", null, r.note || "Open it for what went into it"))))
 }
 

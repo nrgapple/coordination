@@ -41,9 +41,32 @@ board = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Board)
 threading.Thread(target=board.serve_forever, daemon=True).start()
 (HOME/'key').write_text('none')
 (HOME/'environment-id').write_text('env-1')
-(HOME/'config.json').write_text(json.dumps(dict(url=f'http://127.0.0.1:{board.server_port}', t3=str(HOME), every=1.5, silent=6, same={'orchard-films': 'orchard'}, hide=['diary'])))
-(HOME/'orchard/.git').mkdir(parents=True)
-(HOME/'orchard/.git/config').write_text('[remote "origin"]\n\turl = git@github.com:example/Orchard.git\n\tfetch = x\n')
+(HOME/'config.json').write_text(json.dumps(dict(url=f'http://127.0.0.1:{board.server_port}', t3=str(HOME), every=1.5, silent=6, clash=3, same={'orchard-films': 'orchard'}, hide=['diary'])))
+
+
+def git(at, *args):
+    return subprocess.run(['git', '-C', str(HOME/at), '-c', 'user.name=x', '-c', 'user.email=x@example.com', *args], check=True, capture_output=True, text=True).stdout
+
+
+def write(at, **files):
+    for name, text in files.items():
+        (HOME/at/f'{name}.txt').write_text(text)
+    git(at, 'add', '-A')
+    git(at, 'commit', '-qm', 'x')
+
+
+# A repository with a checkout for each of two agents. Both change the same line of one file and different lines of another, and
+# one has taken a third file over from the other.
+lines = ''.join(f'{n}\n' for n in range(40))
+(HOME/'orchard').mkdir()
+git('orchard', 'init', '-qb', 'main')
+git('orchard', 'remote', 'add', 'origin', 'git@github.com:example/Orchard.git')
+write('orchard', fence='red\n', gate=lines, shed='old\n', tree='low\n')
+for name, colour, gate in [('boss', 'green\n', 'first\n' + lines), ('film', 'blue\n', lines + 'last\n')]:
+    git('orchard', 'worktree', 'add', '-qb', name, str(HOME/'trees'/name))
+    write(f'trees/{name}', fence=colour, gate=gate, shed='new\n')
+(HOME/'trees/film/tree.txt').write_text('not committed\n')
+untouched = {str(p) for p in (HOME/'orchard/.git').rglob('*')}
 
 t3 = sqlite3.connect(HOME/'statev2.sqlite', isolation_level=None, check_same_thread=False)
 t3.executescript('''
@@ -73,6 +96,8 @@ thread('away', 'p1', 'Put away', ago=200000, archived=iso(30))
 
 
 # Steps: two now, one twenty minutes ago, one too long ago, and one message, which is no step. Its memory was last summed up at 400 tokens.
+for n in range(12):     # its commands name its checkout, T3 itself knows the other's
+    t3.execute('insert into orchestration_v2_projection_turn_items values (?, ?, ?, ?, ?)', ('boss', -n, 'command_execution', iso(30000), json.dumps(dict(input=f'cd {HOME}/trees/boss && ls'))))
 for ordinal, type, ago in [(1, 'user_message', 20000), (2, 'reasoning', 20000), (3, 'compaction', 19000), (4, 'command_execution', 1200), (5, 'notification', 0), (6, 'reasoning', 0)]:
     t3.execute('insert into orchestration_v2_projection_turn_items values (?, ?, ?, ?, ?)', ('boss', ordinal, type, iso(ago), json.dumps(dict(senderThreadId='elder', beforeTokenCount=400) if ordinal in (1, 3) else {})))
 for id, used, ago in [('boss', 100, 9), ('film', 300, 9), ('boss', None, 1)]:
@@ -124,6 +149,7 @@ try:
     boss, film = ({k: t.get(k) for k in ('steps', 'memory', 'opener')} for id in ('boss', 'film') for t in first['threads'] if t['id'] == id)
     is_(boss, dict(steps=dict(to=now, of=[1, 0, 1]), memory=.25, opener='elder'))
     is_(film['memory'], .75)     # it has never been full itself. What the others were counts
+    is_(first['clashes'], [])     # only one of them is at work
     is_(first['projects'], dict(orchard=dict(key='orchard', name='The Orchard', repo='example/Orchard', icon=None), **{'soup-bread': dict(key='soup-bread', name='Soup & bread', repo=None, icon='🍲')}))
 
     def ask(a):
@@ -152,6 +178,14 @@ try:
         time.sleep(1)
         t3.execute("update orchestration_v2_projection_threads set updated_at = ? where thread_id = 'film'", (iso(),))
     is_([r[0] for r in reporters()], [pid])
+    # Two at work change the same files.
+    t3.execute("update orchestration_v2_projection_threads set payload_json = json_set(payload_json, '$.worktreePath', ?) where thread_id = 'film'", (str(HOME/'trees/film'),))
+    t3.execute("update orchestration_v2_projection_runs set status = 'running', completed_at = null where thread_id = 'film'")
+    until(lambda: got[-1].get('clashes'), 8, 'Nobody notices that two change the same files')
+    is_(got[-1]['clashes'], [dict(who=['boss', 'film'], files=['fence.txt', 'gate.txt'], sure=['fence.txt'])])
+    is_({str(p) for p in (HOME/'orchard/.git').rglob('*')} ^ untouched, set())     # and nothing was written there
+    t3.execute("update orchestration_v2_projection_runs set status = 'completed', completed_at = ? where thread_id = 'film'", (iso(),))
+    until(lambda: not got[-1]['clashes'], 8, 'The warning stays')
     ended = time.time()
     t3.execute("update orchestration_v2_projection_runs set status = 'completed', completed_at = ? where thread_id = 'boss'", (iso(),))
     until(lambda: not reporters(), 6, 'The report goes on without an agent')

@@ -9,11 +9,11 @@ with shown as (
 select jsonb_build_object(
   'now', extract(epoch from now())::bigint,
   'machines', coalesce((select jsonb_agg(jsonb_build_object('id', id, 'name', name, 'kind', kind, 'env', env,
-      'seen', extract(epoch from seen)::bigint, 'load', load, 'jobs', jobs) order by sort, id) from machines), '[]'),
+      'seen', extract(epoch from seen)::bigint, 'load', load, 'jobs', jobs, 'clashes', clashes) order by sort, id) from machines), '[]'),
   'projects', coalesce((select jsonb_agg(jsonb_strip_nulls(jsonb_build_object('key', key, 'name', name, 'icon', icon, 'repo', repo)) order by lower(name))
       from projects where key in (select project from shown union select project from releases)), '[]'),
   'agents', coalesce((select jsonb_agg(jsonb_strip_nulls(jsonb_build_object('n', n, 'id', id, 'project', project, 'machine', machine, 'parent', parent,
-      'title', title, 'native', native, 'model', model, 'state', state, 'flag', flag, 'leads', leads, 'now', now, 'short', short, 'detail', detail, 'uses', uses,
+      'title', title, 'native', native, 'model', model, 'state', state, 'flag', flag, 'leads', leads, 'now', now, 'short', short, 'detail', detail, 'uses', uses, 'waits', waits,
       'issues', to_jsonb(issues), 'began', extract(epoch from began)::bigint, 'started', extract(epoch from started)::bigint,
       'changed', extract(epoch from changed)::bigint, 'said', extract(epoch from said)::bigint,
       'closed', extract(epoch from closed)::bigint, 'how', how,

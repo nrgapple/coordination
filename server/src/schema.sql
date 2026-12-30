@@ -43,6 +43,8 @@ create table if not exists agents (
   how     text                                            -- which of the two
 );
 alter table agents add column if not exists short text;       -- "now" in a few words, for the small cards
+alter table agents add column if not exists waits int;        -- the agent it waits for, until it says something new
+alter table machines add column if not exists clashes jsonb not null default '[]';   -- who there changes the same files: {who: two threads, files, sure: those git cannot combine}
 alter table agents add column if not exists steps jsonb;      -- {to, of}: how many steps it took in every ten minutes, up to the slot "to" (Unix time / 600)
 alter table agents add column if not exists memory real;      -- how full its context is, from 0 to 1 where it sums it up
 alter table agents add column if not exists opener text;      -- thread id of the chat that opened this one, when it has no parent
@@ -130,7 +132,7 @@ create or replace trigger noted after insert or update or delete on agents for e
 create or replace trigger noted after insert or update or delete on releases for each row execute function noted('release', '{since,live_at}');
 create or replace trigger noted after insert or update or delete on items for each row execute function noted('item', '{id,added}');
 create or replace trigger noted after insert or update or delete on projects for each row execute function noted('project', '{machine}');
-create or replace trigger noted after insert or update or delete on machines for each row execute function noted('computer', '{key,seen,load,jobs}');
+create or replace trigger noted after insert or update or delete on machines for each row execute function noted('computer', '{key,seen,load,jobs,clashes}');
 
 create or replace function kept() returns trigger language plpgsql as $$ begin raise exception 'The log is only added to'; end $$;
 create or replace trigger kept before update or delete or truncate on log for each statement execute function kept();

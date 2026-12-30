@@ -29,14 +29,14 @@ def evening():
         agent(12, 'mini', 'Fresh eyes on thirteen pictures', parent=3, model='claude-haiku-5-5', now=None, ago=3) | dict(native=True),
         agent(13, 'mini', 'Look up how old barns were built', parent=3, model='claude-haiku-5-5', state='idle', now=None, ago=50) | dict(native=True),
         agent(1, 'mini', 'Sound and music', leads='sound', short='Recording rain', now='Listening to the rain on three kinds of roof', ago=60) | dict(issues=[61]),
-        agent(21, 'air', 'Record footsteps on gravel', parent=1, now='Take 4 of 6', ago=9),
+        agent(21, 'air', 'Record footsteps on gravel', parent=1, now='Take 4 of 6', waits=1, ago=9),
         agent(2, 'mini', 'How trees grow over a season', model='gpt-6.3-astra', now=None, ago=33),
-        agent(8, 'mini', 'Main menu and settings', parent=5, state='idle', flag='done', now='Done: the menu works on all sizes', ago=140),
-        *[agent(160 + i, 'mini', title, parent=5, model='claude-sonnet-5-6', state='idle', now='Done', ago=70 + 25*i) for i, title in enumerate(
+        agent(8, 'mini', 'Main menu and settings', parent=5, state='idle', flag='done', short='Menu fits everywhere', now='Done: the menu fits on all sizes, checked on three phones. Open: the sound when it closes', ago=140),
+        *[agent(160 + i, 'mini', title, parent=5, model='claude-sonnet-5-6', state='idle', flag='done', now='Nothing to change, looked at on both maps', ago=70 + 25*i) for i, title in enumerate(
             ['Shadows under the ladders', 'Look at last night\'s film', 'Baskets that fit on the cart', 'Read what the checks said', 'Names for the new maps'])],
         agent(70, 'mini', 'Old draft of the river', parent=3, state='idle', now=None, ago=600, closed=t - 30000, how='deleted'),
         agent(10, 'mini', 'Research: how orchards are watered', model='gpt-6.3-astra', state='idle', ago=300),
-        agent(20, 'air', 'Release checks', parent=5, short='Running the checks', now='Cameras and maps passed, animations running', ago=4),
+        agent(20, 'air', 'Release checks', parent=5, short='Running the checks', now='Cameras and maps passed, animations running', waits=3, ago=4),
         agent(30, 'pc', 'Cut the ladder clip', parent=4, model='gpt-6.3-astra', now='Solving take 3 of 7', ago=22),
         agent(31, 'pc', 'Bake the light of the hill farm', parent=3, state='failed', now='Blender ran out of memory', ago=12),
         agent(40, 'mini', 'Front page for the weekend', project='gazette', now='Writing three headlines to choose from', ago=6),
@@ -62,7 +62,7 @@ def evening():
     return dict(now=t, agents=sorted(agents, key=lambda a: a['n']), projects=[
         dict(key='gazette', name='Village Gazette', repo='example/gazette'), dict(key='orchard', name='Orchard', repo='example/orchard'), dict(key='recipes', name='Recipes', icon='🍲')],
         machines=[
-        dict(id='mini', name='Mac mini', kind='mini', env='env-mini', seen=t - 5, load=.24, jobs=[]),
+        dict(id='mini', name='Mac mini', kind='mini', env='env-mini', seen=t - 5, load=.24, jobs=[], clashes=[dict(who=['thread-0003', 'thread-0005'], files=['src/maps/hill.rs', 'src/light.rs'], sure=['src/maps/hill.rs'])]),
         dict(id='air', name='MacBook Air', kind='laptop', env='env-air', seen=t - 9, load=.81, jobs=['animations for v55', 'cameras for v55', 'fences for maps', '2 waiting']),
         dict(id='pc', name='Workstation', kind='tower', env='env-pc', seen=t - 700, load=.4, jobs=[])],
         releases=[dict(project='orchard', version=56, phase='planned', since=t - 4000, items=[dict(issue=54, title='New music for the harvest', state='planned')]),

@@ -13,13 +13,16 @@ is open or at work, and ends with the last one. When T3 is gone it ends too, SIL
 config.json and key lie beside this file. See README.md for both.
 """
 import contextlib
+import itertools
 import json
 import os
 from pathlib import Path
 import re
+import shutil
 import sqlite3
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import urllib.error
@@ -30,6 +33,7 @@ CONF = json.loads((HERE/'config.json').read_text(encoding='utf-8'))
 T3 = Path(CONF.get('t3', Path.home()/'.t3/userdata'))
 WINDOWS = os.name == 'nt'
 EVERY = CONF.get('every', 15)       # seconds between two looks
+CLASH = CONF.get('clash', 120)      # seconds between two looks at who changes the same files
 AGAIN = 60                          # seconds until the same thing is sent again, as a sign of life
 SILENT = CONF.get('silent', 900)    # seconds without a change in T3's database after which T3 counts as gone
 if not WINDOWS:     # an app started from the Dock knows nothing of Homebrew
@@ -179,7 +183,7 @@ def projects():
         key = repo.split('/')[1].lower() if repo else re.sub(r'[^a-z0-9]+', '-', title.lower()).strip('-') or 'project'
         other = CONF.get('same', {}).get(key)
         # Under another project's key the name is left to the computer that has the project itself.
-        found[id] = dict(key=other) if other else dict(key=key, name=title, repo=repo, icon=(json.loads(icon) or {}).get('emoji') if icon else None)
+        found[id] = dict(key=other, root=root) if other else dict(key=key, root=root, name=title, repo=repo, icon=(json.loads(icon) or {}).get('emoji') if icon else None)
     return found
 
 
@@ -276,6 +280,78 @@ class Work:
         if full:
             self.full[size] = full
         return round(min(1, used/(full or self.full.get(size, size))), 2)
+
+
+class Clashes:
+    """Which files two agents at work are both changing, each in a checkout of their own, and which of them git cannot combine.
+    T3 does not always know in which checkout somebody works. Their commands name it."""
+    SAID = """select coalesce(json_extract(payload_json, '$.fileName'), json_extract(payload_json, '$.input')) from orchestration_v2_projection_turn_items
+              where thread_id = ? and type in ('command_execution', 'file_change', 'dynamic_tool') order by ordinal desc limit 200"""
+
+    def __init__(self):
+        self.at, self.found = 0, []
+
+    def look(self, known, threads):
+        if time.time() - self.at >= CLASH and shutil.which('git'):
+            self.at, self.found = time.time(), []
+            try:
+                for key in {t['project'] for t in threads}:
+                    ids = [t['id'] for t in threads if t['project'] == key and t['state'] == 'working']
+                    roots = {p['root'] for p in known.values() if p['key'] == key and (Path(p['root'])/'.git').exists()}
+                    if len(ids) > 1:
+                        self.found += [c for root in sorted(roots) for c in self.between(root, ids)]
+            except (sqlite3.Error, OSError, subprocess.SubprocessError) as e:
+                print(type(e).__name__, e, file=sys.stderr, flush=True)
+        return self.found
+
+    def git(self, root, *args, **env):
+        r = subprocess.run(['git', '-c', 'core.quotepath=off', *args], cwd=root, capture_output=True, encoding='utf-8', errors='replace', timeout=30,
+                           env=dict(os.environ, GIT_OPTIONAL_LOCKS='0', **env), creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        return r.returncode, r.stdout.splitlines()
+
+    def between(self, root, ids):
+        # Each checkout belongs to whoever names it most often, by its last two folders. T3's own word counts more.
+        trees = {}
+        for block in '\n'.join(self.git(root, 'worktree', 'list', '--porcelain')[1]).split('\n\n'):
+            tree = dict((line + ' ').split(' ', 1) for line in block.splitlines())
+            if 'prunable' not in tree and 'HEAD' in tree and Path(tree['worktree'].strip()).is_dir():
+                trees['/'.join(Path(tree['worktree'].strip()).parts[-2:])] = tree['worktree'].strip(), tree['HEAD'].strip()
+        owner = {}
+        with database() as db:
+            for id in ids:
+                own = db.execute("select json_extract(payload_json, '$.worktreePath') from orchestration_v2_projection_threads where thread_id = ?", (id,)).fetchone()
+                times = {'/'.join(Path(own[0]).parts[-2:]): 1000} if own and own[0] else {}
+                for text, in db.execute(self.SAID, (id,)):
+                    text = re.sub(r'\\+', '/', str(text)[:6000])
+                    for tree in trees:
+                        if re.search(re.escape(tree) + r'(?![\w.-])', text):
+                            times[tree] = times.get(tree, 0) + 1
+                for tree, n in times.items():
+                    if tree in trees and n >= 10 and n > owner.get(tree, (0,))[0]:
+                        owner[tree] = n, id
+        open = {tree: {line[3:].split(' -> ')[-1].strip('"') for line in self.git(trees[tree][0], 'status', '--porcelain', '-uno')[1]} for tree in owner}
+        store = Path(root, *self.git(root, 'rev-parse', '--git-common-dir')[1][:1])/'objects'
+        found = {}
+        for a, b in itertools.combinations(sorted(owner), 2):
+            if owner[a][1] == owner[b][1]:
+                continue
+            one, two = trees[a][1], trees[b][1]
+            base = self.git(root, 'merge-base', one, two)[1]
+            if not base:
+                continue
+            changed = [set(self.git(root, 'diff', '--name-only', base[0], sha)[1]) for sha in (one, two)]
+            both = (changed[0] | open[a]) & (changed[1] | open[b])
+            # What one has taken over from the other is no clash.
+            both &= open[a] | open[b] | set(self.git(root, 'diff', '--name-only', one, two)[1])
+            if not both:
+                continue
+            with tempfile.TemporaryDirectory() as aside:     # what git writes down while it tries stays out of the repository
+                code, lines = self.git(root, 'merge-tree', '--write-tree', '--name-only', '--no-messages', one, two,
+                                       GIT_OBJECT_DIRECTORY=aside, GIT_ALTERNATE_OBJECT_DIRECTORIES=str(store))
+            files, sure = found.setdefault(tuple(sorted((owner[a][1], owner[b][1]))), (set(), set()))
+            files |= both
+            sure |= {line for line in lines[1:] if line} if code == 1 else set()
+        return [dict(who=list(who), files=sorted(files | sure)[:20], sure=sorted(sure)[:20]) for who, (files, sure) in sorted(found.items())]
 
 
 def jobs():
@@ -419,11 +495,13 @@ def watch(once=False):
     releases, titles = publishers(), {}
     last, sent, quiet, busy = None, 0, None, False
     env, work = (T3/'environment-id').read_text().strip(), Work()
+    clashes = Clashes()
     while True:
         try:
             known = projects()
             seen = dict(env=env, jobs=jobs(), threads=threads(known))
             work.add(seen['threads'])
+            seen['clashes'] = clashes.look(known, seen['threads'])
             busy = any(t['state'] == 'working' for t in seen['threads'])
             if releases:
                 seen['releases'] = {key: r.look() for key, r in releases.items()}
@@ -431,7 +509,7 @@ def watch(once=False):
                     if r.ask(100) != titles.get(key):
                         seen['releases'][key]['titles'] = r.ask(100)
             used = {t['project'] for t in seen['threads']} | set(releases)
-            seen['projects'] = {p['key']: p for p in known.values() if p['key'] in used and 'name' in p}
+            seen['projects'] = {p['key']: {k: v for k, v in p.items() if k != 'root'} for p in known.values() if p['key'] in used and 'name' in p}
             key = json.dumps(seen, sort_keys=True)
             if key != last or time.time() - sent > AGAIN:
                 seen['load'] = round(os.getloadavg()[0]/os.cpu_count(), 2) if hasattr(os, 'getloadavg') else None

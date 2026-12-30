@@ -30,6 +30,22 @@ pub fn line(v: &Value, max: usize) -> Option<String> {
     let cut: String = s.chars().take(max).collect();
     if cut.is_empty() { None } else if cut.len() < s.len() { Some(cut.trim_end().to_string() + "…") } else { Some(cut) }
 }
+/// What somebody says of itself without its own number or title in front. Both stand beside it on the page.
+pub fn plain(s: &str, n: i32, title: &str) -> String {
+    let mut s = s.trim();
+    let apart = [')', ']', ':', ',', ';', '.', '-', '–', '—'];
+    for (own, number) in [(format!("A{n}"), true), (title.trim().to_string(), false)] {
+        let bare = s.trim_start_matches(['(', '[']);
+        let Some(rest) = bare.get(..own.len()).filter(|head| !own.is_empty() && head.eq_ignore_ascii_case(&own)).map(|_| &bare[own.len()..]) else { continue };
+        // A31 is not A3, and a title may begin a sentence that goes on. It goes only where it stands apart.
+        let cut = rest.trim_start_matches(apart).trim_start().trim_start_matches(apart).trim_start();
+        if !cut.is_empty() && (rest.trim_start().starts_with(apart) || number && rest.starts_with(' ')) {
+            s = cut;
+        }
+    }
+    let mut letters = s.chars();
+    letters.next().map(|first| first.to_uppercase().chain(letters).collect()).unwrap_or_default()
+}
 /// A project goes by the name of its repository: hill-farm.
 pub fn slug(v: &Value) -> Option<String> {
     let s = v.as_str()?.trim().to_lowercase().replace(' ', "-");
@@ -132,10 +148,15 @@ impl Store {
         tx.execute(
             "insert into log (who, kind, thing, name, was, now) select id, 'computer', id, name, jsonb_build_object('heard', seen), jsonb_build_object('heard', now())
              from machines where id = $1 and seen < now() - interval '150 seconds'", &[&machine]).await?;
+        let paths = |v: &Value| v.as_array().into_iter().flatten().take(20).filter_map(|f| line(f, 200)).collect::<Vec<_>>();
+        let clashes = json!(seen["clashes"].as_array().into_iter().flatten().take(20).filter_map(|c| {
+            let who: Vec<_> = c["who"].as_array()?.iter().filter_map(Value::as_str).collect();
+            (who.len() == 2).then(|| json!({"who": who, "files": paths(&c["files"]), "sure": paths(&c["sure"])}))
+        }).collect::<Vec<_>>());
         let jobs = json!(seen["jobs"].as_array().into_iter().flatten().take(12).filter_map(|j| line(j, 120)).collect::<Vec<_>>());
         tx.execute(
-            "update machines set seen = now(), load = $2, jobs = $3, env = coalesce($4, env) where id = $1",
-            &[&machine, &(seen["load"].as_f64().map(|l| l as f32)), &jobs, &seen["env"].as_str()],
+            "update machines set seen = now(), load = $2, jobs = $3, env = coalesce($4, env), clashes = $5 where id = $1",
+            &[&machine, &(seen["load"].as_f64().map(|l| l as f32)), &jobs, &seen["env"].as_str(), &clashes],
         ).await?;
         for (key, p) in seen["projects"].as_object().into_iter().flatten().take(200) {
             let Some(key) = slug(&json!(key)) else { continue };
@@ -175,13 +196,25 @@ impl Store {
                 tx.execute(
                     "update agents set machine = $2, parent = $3, title = coalesce($4, title), native = $5, model = $6, state = $7, began = to_timestamp($8),
                        started = coalesce(to_timestamp($9), started), changed = coalesce(to_timestamp($10), now()), project = coalesce($11, project),
-                       closed = to_timestamp($12), how = $13, steps = $14, memory = $15, opener = $16, flag = case when to_timestamp($8) > said or $12::float8 is not null then null else flag end
+                       closed = to_timestamp($12), how = $13, steps = $14, memory = $15, opener = $16, flag = case when to_timestamp($8) > said or $12::float8 is not null then null else flag end,
+                       waits = case when to_timestamp($8) > said or $12::float8 is not null then null else waits end
                      where id = $1 and (machine, parent, title, native, model, state, began, changed, project, closed, steps, memory, opener)
                        is distinct from ($2, $3, coalesce($4, title), $5, $6, $7, to_timestamp($8), to_timestamp($10), coalesce($11, project), to_timestamp($12), $14, $15, $16)",
                     &row).await?;
                 ids.push(id);
             }
             tx.execute("update agents set state = 'idle', changed = now() where machine = $1 and state = 'working' and id <> all($2)", &[&machine, &ids]).await?;
+        }
+        // Written down for both, once in six hours, because it comes and goes while they work.
+        for c in clashes.as_array().into_iter().flatten().filter(|c| c["sure"] != json!([])) {
+            for (one, two) in [(0, 1), (1, 0)] {
+                tx.execute(
+                    "insert into log (who, project, kind, thing, name, was, now)
+                     select $1, a.project, 'agent', 'A' || a.n, a.title, '{}', jsonb_build_object('clash', jsonb_build_object('with', 'A' || b.n, 'files', $4::jsonb))
+                     from agents a, agents b where a.id = $2 and b.id = $3
+                       and not exists (select 1 from log where thing = 'A' || a.n and at > now() - interval '6 hours' and log.now -> 'clash' ->> 'with' = 'A' || b.n)",
+                    &[&machine, &c["who"][one].as_str(), &c["who"][two].as_str(), &c["sure"]]).await?;
+            }
         }
         for (key, seen) in seen["releases"].as_object().into_iter().flatten() {
             let Some(project) = slug(&json!(key)) else { continue };
@@ -245,8 +278,8 @@ impl Store {
     }
 
     /// What an agent says it is doing. Returns its number.
-    pub async fn now(&self, machine: &str, id: &str, project: Option<&str>, a: &Value) -> Result<i32, Fault> {
-        let text = line(&a["text"], 160).unwrap_or_default();
+    /// The answer for the agent. Err is for it to read as well.
+    pub async fn now(&self, machine: &str, id: &str, project: Option<&str>, a: &Value) -> Result<Result<String, String>, Fault> {
         let detail = a["detail"].as_str().map(|d| d.trim().chars().take(1200).collect::<String>());
         let flag = a["state"].as_str().filter(|s| ["blocked", "done"].contains(s));
         let issues = numbers(&a["issues"]);
@@ -258,13 +291,24 @@ impl Store {
             listed(&tx, project).await?;
         }
         tx.execute("insert into agents (id, machine, state, project, began) select $1, $2, 'working', $3, now() where not exists (select 1 from agents where id = $1)", &[&id, &machine, &project]).await?;
-        by(&tx, &tx.query_one("select 'A' || n from agents where id = $1", &[&id]).await?.get::<_, String>(0)).await?;
-        let n: i32 = tx.query_one(
+        let me = tx.query_one("select n, title from agents where id = $1", &[&id]).await?;
+        let (n, title): (i32, String) = (me.get(0), me.get(1));
+        by(&tx, &format!("A{n}")).await?;
+        let own = |v: &Value, max| line(&json!(plain(v.as_str().unwrap_or(""), n, &title)), max);
+        let (text, short) = (own(&a["text"], 160).unwrap_or_default(), own(&a["short"], 40));
+        let waits = match a["waits_for"].as_str().map(str::trim).filter(|w| !w.is_empty() && flag != Some("done")) {
+            None => None,
+            Some(w) => match tx.query_opt("select n, state = 'working' or flag is not distinct from 'blocked' from agents where 'A' || n = upper($1) and n <> $2", &[&w, &n]).await? {
+                Some(r) => Some((r.get::<_, i32>(0), r.get::<_, bool>(1))),
+                None => return Ok(Err(format!("There is no other agent {w}."))),
+            },
+        };
+        tx.execute(
             "update agents set now = $2, short = case when now = $2 then coalesce($8, short) else $8 end, detail = $3, flag = $4, uses = (select id from machines where id = $5 and id <> agents.machine),
-               issues = case when $6::int[] = '{}' then issues else $6 end, said = now(), project = coalesce(project, $7)
-             where id = $1 returning n",
-            &[&id, &text, &detail, &flag, &a["on"].as_str(), &issues, &project, &line(&a["short"], 40)],
-        ).await?.get(0);
+               issues = case when $6::int[] = '{}' then issues else $6 end, said = now(), project = coalesce(project, $7), waits = $9
+             where id = $1",
+            &[&id, &text, &detail, &flag, &a["on"].as_str(), &issues, &project, &short, &waits.map(|w| w.0)],
+        ).await?;
         // Several agents may each be in charge of something. Whoever takes a thing over takes it from the one before.
         let leads = match &a["coordinator"] {
             Value::Bool(true) => Some("releases".to_string()),
@@ -275,9 +319,21 @@ impl Store {
             tx.execute("update agents set leads = null where lower(leads) = lower($2) and project is not distinct from (select project from agents where n = $1)", &[&n, &leads]).await?;
             tx.execute("update agents set leads = nullif($2, '') where n = $1", &[&n, &leads]).await?;
         }
+        let mut answer = format!("ok, you are A{n}");
+        if flag == Some("done") && text.chars().count() < 30 {
+            answer += ". The owner sees only this line: say what changed, what you checked and what is open";
+        }
+        if let Some((w, false)) = waits {
+            answer += &format!(". A{w} is not at work any more");
+        }
+        for r in tx.query("select o.n, c -> 'sure' from machines, jsonb_array_elements(clashes) c, agents o
+                           where c -> 'who' ? $1 and c -> 'sure' <> '[]' and c -> 'who' ? o.id and o.id <> $1 order by 1", &[&id]).await? {
+            let files: Vec<String> = r.get::<_, Value>(1).as_array().into_iter().flatten().take(5).filter_map(|f| f.as_str().map(str::to_string)).collect();
+            answer += &format!(". A{} changes the same, git cannot combine it: {}", r.get::<_, i32>(0), files.join(", "));
+        }
         tx.commit().await?;
         self.changed();
-        Ok(n)
+        Ok(Ok(answer))
     }
 
     /// Plans a release or moves it on. Err is for the agent to read.
