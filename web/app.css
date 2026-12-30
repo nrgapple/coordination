@@ -359,6 +359,7 @@ progress::-moz-progress-bar { background: var(--tone) }
 .much rect { fill: var(--orange) }
 .older .unfold { font-size: .85rem }
 .left .tally { padding-bottom: .35rem }
+.apart .items .what { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden }
 .older { border-top: 1px solid var(--line); margin-bottom: -.5rem }
 .left + .older { margin-top: -.7rem }
 .history h2 { font-size: 1.02rem; letter-spacing: -.015em; padding: .4rem 0 0 }

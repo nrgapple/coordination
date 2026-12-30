@@ -81,6 +81,8 @@ def evening():
                   dict(project='orchard', name='try/snow', ahead=0, behind=3, issues=[], loose=12, agent=2),
                   dict(project='orchard', name='feat/well-31', ahead=2, behind=260, since=t - 150000, last=t - 20000, issues=[31], title='The old well can be used', loose=0),
                   dict(project='orchard', name='feat/scarecrow', ahead=1, behind=4, since=t - 9000, last=t - 9000, issues=[], loose=0),
+                  dict(project='orchard', name='keep/well-31', ahead=1, behind=270, since=t - 160000, last=t - 30000, issues=[31], title='The old well can be used', loose=0),
+                  dict(project='orchard', name='keep/dog-60', ahead=1, behind=9, since=t - 7000, last=t - 7000, issues=[60], title='The dog looks where it is going before it runs', loose=0),
                   dict(project='orchard', name='try/kites', ahead=0, behind=30, issues=[], loose=2),
                   *(dict(project='orchard', name=f'feat/{name}', ahead=n, behind=300 + 90 * n, since=t - 86400 * (5 + n), last=t - 86400 * (3 + n), issues=[], loose=0) for n, name in enumerate(['geese', 'cider-press', 'fences-2', 'a-very-long-name-of-something-that-nobody-remembers'], 1))])
 

@@ -646,7 +646,7 @@ function past(r) {
 
 // Work that is in no release: branches with commits that neither main nor the next release has. First those that somebody is on,
 // the longest on top. Then those that were left in the last half day, which are easily forgotten. The rest is one line until it
-// is opened.
+// is opened, with what is left over of issues that are merged or live.
 const plainly = b => {
   const name = b.name.split("/").at(-1).replace(/[-_]+\d+$/, "").replace(/[-_]+/g, " ")
   return name[0].toUpperCase() + name.slice(1)
@@ -654,11 +654,16 @@ const plainly = b => {
 const topic = b => named({ project: b.project }, { issue: b.issues[0], title: b.title || plainly(b) })
 function branches(next) {
   const all = (state.branches || []).filter(b => b.project === pick), by = b => state.agents.find(a => a.n === b.agent)
-  const rank = b => by(b) && awake(by(b)) ? 0 : b.last > now() - 12 * 3600 ? 1 : 2, [live, left, old] = [0, 1, 2].map(r => all.filter(b => rank(b) === r))
+  const over = {}     // when an issue went live or was merged. A branch that has moved since is no leftover
+  for (const r of list) for (const i of r.items) if (i.issue && (r.phase === "live" || i.state === "merged")) over[i.issue] = Math.max(over[i.issue] || 0, r.phase === "live" ? r.live_at || r.since : now())
+  const rank = b => by(b) && awake(by(b)) ? 0 : b.last > now() - 12 * 3600 && b.last > (over[b.issues[0]] || 0) ? 1 : 2, [live, left, old] = [0, 1, 2].map(r => all.filter(b => rank(b) === r))
   if (!all.length) return
   const open = opened.has("branches"), fresh = [...live, ...left], sum = fresh.reduce((n, b) => n + b.ahead, 0), most = Math.max(1, ...live.map(b => b.ahead))
-  const short = list => h("ul", { class: "items" }, list.map(b => h("li", { "data-key": `branch ${b.name}`, title: b.name }, h("span", { class: "what" }, topic(b)),
-    h("small", null, b.last ? [count(b.ahead, "commit"), ", ", since(b.last, "", " ago")] : `${count(b.loose, "file")} not committed`))))
+  const short = some => h("ul", { class: "items" }, [...Map.groupBy(some, b => b.issues[0] ?? b.name).values()].map(of => {   // one line for each issue
+    const b = of[0], sum = of.reduce((n, b) => n + b.ahead, 0)
+    return h("li", { "data-key": `branch ${b.name}`, title: of.map(b => b.name).join(", ") }, h("span", { class: "what" }, topic(b)),
+      h("small", null, sum ? [count(sum, "commit"), ", ", since(Math.max(...of.map(b => b.last || 0)), "", " ago")] : `${count(b.loose, "file")} not committed`))
+  }))
   return h("section", { class: "release apart", "data-key": "apart" },
     h("h2", null, "Not in a release yet"),
     fresh.length > 0 && h("p", { class: "tally" }, `${count(sum, "commit")} on ${count(fresh.length, "branch", "branches")}, neither live nor in ${next ? `v${next.version}` : "a release"}`),
