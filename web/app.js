@@ -56,6 +56,7 @@ function icon(name) {
     warn: "M8 2.500 14.500 13.500h-13zM8 6.500v3.500M8 11.800h.01",
     more: "M6 4l4 4-4 4",
     log: "M8 4.500V8l2.500 1.500M2.500 8a5.500 5.500 0 1 0 1.700-4L2.500 5.500M2.500 2.500v3h3",
+    x: "M4.500 4.500l7 7M11.500 4.500l-7 7",
     pick: "M8 2.500 13.500 8 8 13.500 2.500 8z",
     on: "M3 3h10v10H3zM5.500 8l2 2 3-4",
     off: "M3 3h10v10H3z",
@@ -230,9 +231,15 @@ function circle(a) {
 }
 // Who changes the same files as this one.
 const clashes = a => state.machines.flatMap(m => m.clashes || []).filter(c => c.who.includes(a.id)).map(c => ({ ...c, with: byId.get(c.who.find(id => id !== a.id)) })).filter(c => c.with)
-// They hear of it in the answer to whatever they say next. Nobody has to tell them.
-const hears = (a, b) => (([yes, no]) => guest ? "" : !no.length ? "Both know." : `${yes.map(x => `A${x} knows, `).join("")}${yes.length ? `A${no[0]} hears it` : "Both hear it"} with ${yes.length ? "its" : "their"} next report.`)(
-  [[a, b], [b, a]].reduce(([yes, no], [x, y]) => x.told?.includes(y.n) ? [[...yes, x.n], no] : [yes, [...no, x.n]], [[], []]))
+// They hear of it in the answer to whatever they say next, and so does whoever puts their work together. As soon as both know, or
+// that one does, there is nothing left to do for the reader, and only the signs on the cards stay.
+const third = (c, a, b) => c.told?.find(n => n !== a.n && n !== b.n)
+const known = (c, a, b) => third(c, a, b) != null || [a, b].every(x => c.told?.includes(x.n))
+function hears(c, a, b) {
+  if (known(c, a, b)) return third(c, a, b) != null ? `A${third(c, a, b)}, who puts their work together, knows.` : "Both know."
+  const deaf = [a, b].filter(x => !c.told?.includes(x.n)), last = deaf.map(x => x.said ? `${span(now() - x.said)} ago` : "never")
+  return deaf.length === 1 ? `A${deaf[0] === a ? b.n : a.n} knows. A${deaf[0].n} hears it with its next report, the last was ${last[0]}.` : `Both hear it with their next report, the last were ${last.join(" and ")}.`
+}
 const files = (list, most = 3) => list.slice(0, most).map(f => f.split("/").slice(-2).join("/")).join(", ") + (list.length > most ? ` and ${list.length - most} more` : "")
 
 const look = a => a.flag === "blocked" ? "blocked" : a.state === "working" && gone(machine(a.machine)) ? a.flag === "done" ? "done" : "lost"
@@ -323,7 +330,7 @@ function more(a) {
       parent ? ["Sent by ", who(parent.n), " ", parent.title] : a.opener ? [guest ? "Opened by " : "Opened for you by ", byId.has(a.opener) ? who(byId.get(a.opener).n) : "another chat"] : guest ? "Started by the owner" : "Started by you", `, ${day(a.started).toLowerCase()} at ${clock(a.started)}`,
       a.said ? [". Last word ", since(a.said, "", " ago")] : "", "."),
     waits(a) && h("p", { class: "facts" }, through(waits(a)) ? "Waited for " : "Waits for ", who(a.waits), ` ${waits(a).title}`, through(waits(a)) && ", which has finished", "."),
-    clashes(a).map(c => h("p", { class: "facts" }, who(c.with.n), c.sure.length ? [" changes the same, and git cannot combine it: ", h("b", null, files(c.sure, 9)), `. ${hears(a, c.with)} `] : " ",
+    clashes(a).map(c => h("p", { class: "facts" }, who(c.with.n), c.sure.length ? [" changes the same, and git cannot combine it: ", h("b", null, files(c.sure, 9)), `. ${hears(c, a, c.with)}${known(c, a, c.with) ? " The sign stays until one of them is merged and the other has taken that over." : ""} `] : " ",
       ...(rest => rest.length ? [`${c.sure.length ? "Both also change" : "also changes"} ${files(rest, 9)}, which git can combine.`] : [])(c.files.filter(f => !c.sure.includes(f))))),
     a.issues.length > 0 && h("p", { class: "facts" }, "Issues ", issues(a)),
     (state.branches || []).filter(b => b.agent === a.n && b.ahead).map(b => h("p", { class: "facts" }, h("b", null, count(b.ahead, "commit")), ` in no release yet: ${b.title || plainly(b)}.`)),
@@ -822,6 +829,31 @@ const plainly = b => {
   const name = b.name.split("/").at(-1).replace(/[-_]+\d+$/, "").replace(/[-_]+/g, " ")
   return name[0].toUpperCase() + name.slice(1)
 }
+// The question to whoever is in charge of the releases: why is this left alone? It goes out with the next answer to that agent, so
+// until then it can be taken back. What comes of it stands on top until it is put away.
+const chief = key => state.agents.find(a => a.project === key && /release/i.test(a.leads || ""))      // as in nudge.rs
+const nudges = () => (state.nudges || []).filter(n => !pick || n.project === pick)
+function nudged(n) {
+  const a = n.heard ? state.agents.find(a => a.n === n.agent) : chief(n.project), name = a ? `A${a.n}` : "The coordinator"
+  const all = [...new Set(n.about.map(b => b.issue ? `#${b.issue}` : `“${b.title || plainly(b)}”`))], about = all.length > 2 ? `${all.slice(0, 2).join(", ")} and ${all.length - 2} more` : all.join(" and ")
+  return n.answer ? [`${name} answers`, n.answer] : n.heard ? [`${name} has been nudged`, [since(n.heard, "", " ago"), ` about ${about}. No answer yet`]]
+    : !a ? ["The nudge waits", "Nobody is in charge of the releases. Whoever takes them over hears it"]
+    : [`Nudge for ${name}`, `Why ${all.length > 1 ? "are" : "is"} ${about} left alone? ${name} hears it ${look(a) === "working" ? "with its next report" : "when it is at work again"}`]
+}
+const tell = (method, path, body) => fetch(path, { method, ...(body && { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }) }).catch(() => ({}))
+async function nudge(left, older) {
+  if (!(await tell("POST", "/api/nudge", { project: pick, branches: left.map(b => b.name), older })).ok) return say("The server did not answer. Nobody has been nudged")
+  look_up()
+}
+async function unnudge(n) {
+  const r = await tell("DELETE", `/api/nudge?id=${n.id}`)
+  say(r.ok ? "Taken back. Nobody has heard it" : r.status === 409 ? "Too late, it has just been heard" : "The server did not answer")
+  look_up()
+}
+async function away(n) {
+  if (!(await tell("POST", "/api/nudge", { seen: n.id })).ok) return say("The server did not answer")
+  look_up()
+}
 const topic = b => named({ project: b.project }, { issue: b.issues[0], title: b.title || plainly(b) })
 function branches(next) {
   const all = (state.branches || []).filter(b => b.project === pick), by = b => state.agents.find(a => a.n === b.agent)
@@ -829,6 +861,7 @@ function branches(next) {
   for (const r of list) for (const i of r.items) if (i.issue && (r.phase === "live" || i.state === "merged")) over[i.issue] = Math.max(over[i.issue] || 0, r.phase === "live" ? r.live_at || r.since : now())
   const rank = b => by(b) && awake(by(b)) ? 0 : b.last > now() - 12 * 3600 && b.last > (over[b.issues[0]] || 0) ? 1 : 2, [live, left, old] = [0, 1, 2].map(r => all.filter(b => rank(b) === r))
   if (!all.length) return
+  const lead = !guest && chief(pick), asked = nudges()[0]
   const open = opened.has("branches"), fresh = [...live, ...left], sum = fresh.reduce((n, b) => n + b.ahead, 0), most = Math.max(1, ...live.map(b => b.ahead))
   const short = some => h("ul", { class: "items" }, [...Map.groupBy(some, b => b.issues[0] ?? b.name).values()].map(of => {   // one line for each issue
     const b = of[0], sum = of.reduce((n, b) => n + b.ahead, 0)
@@ -838,6 +871,7 @@ function branches(next) {
   return h("section", { class: "release apart", "data-key": "apart" },
     h("h2", null, "Not in a release yet"),
     fresh.length > 0 && h("p", { class: "tally" }, `${count(sum, "commit")} on ${count(fresh.length, "branch", "branches")}, neither live nor in ${next ? `v${next.version}` : "a release"}`),
+    live.length > 0 && h("h3", null, "Being worked on"),
     live.length > 0 && h("ul", { class: "branches" }, live.sort((a, b) => b.ahead - a.ahead).map(b => {
         const a = by(b)
         return h("li", { "data-key": `branch ${b.name}`, title: b.name },
@@ -847,10 +881,12 @@ function branches(next) {
             b.loose > 0 && `, ${count(b.loose, "file")} not committed`, b.behind > 200 && `, ${b.behind} behind main`),
           svg("svg", { "aria-hidden": "true", class: "much" }, svg("rect", { width: `${Math.max(2, b.ahead / most * 100)}%`, height: "100%" })))
       })),
-    left.length > 0 && h("div", { class: "left" }, h("p", { class: "tally" }, "Nobody is on these any more"), short(left)),
+    left.length > 0 && h("div", { class: "left" },
+      h("div", { class: "row" }, h("h3", null, "Left alone"), lead && !asked && h("button", { "data-key": "nudge", onclick: () => nudge(left, old.length) }, `Nudge A${lead.n}`)),
+      h("p", { class: "tally" }, asked ? (([title, text]) => [h("b", null, title), ". ", text])(nudged(asked)) : "Somebody was on it within the last half day, and nobody is now"), short(left)),
     old.length > 0 && h("div", { class: "older" },
       h("button", { class: "unfold", "aria-expanded": String(open), "data-key": "branches", onclick: () => fold("branches", drawReleases) }, icon("more"), `${count(old.length, "older branch", "older branches")}`),
-      open && short(old)))
+      open && h("p", { class: "tally" }, "Left more than half a day ago, or over from issues that are live already"), open && short(old)))
 }
 
 function drawReleases() {
@@ -934,14 +970,17 @@ function match(box, kids) {
 
 function drawNeeds() {
   const from = p => !pick || p !== pick ? ` · ${project(p).name}` : ""
-  const same = state.machines.flatMap(m => m.clashes || []).filter(c => c.sure.length).map(c => [c, ...c.who.map(id => byId.get(id))]).filter(([, a, b]) => a && b)
+  const same = state.machines.flatMap(m => m.clashes || []).filter(c => c.sure.length).map(c => [c, ...c.who.map(id => byId.get(id))]).filter(([c, a, b]) => a && b && !known(c, a, b))
   const round = state.agents.map(circle).filter(c => c && c[0].n === Math.min(...c.map(a => a.n)))
   const stuck = state.agents.filter(a => a.flag === "blocked"), bad = state.releases.filter(r => r.phase === "failed")
   put($("needs"),
     stuck.map(a => h("button", { "data-key": `needs ${a.n}`, onclick: () => jump(a.n) }, h("b", null, `A${a.n} is stuck`, from(a.project)), h("span", null, a.now || a.title))),
     round.map(c => h("button", { "data-key": `round ${c[0].n}`, onclick: () => jump(c[0].n) }, h("b", null, `${c.map(a => `A${a.n}`).join(" and ")} wait for each other`, from(c[0].project)), h("span", null, c.map(a => a.now).filter(Boolean).join(" · ")))),
     same.map(([c, a, b]) => h("button", { class: "warn", "data-key": `same ${a.n} ${b.n}`, onclick: () => jump(a.n) },
-      h("b", null, `A${Math.min(a.n, b.n)} and A${Math.max(a.n, b.n)} change ${c.sure.length === 1 ? "the same file" : `the same ${c.sure.length} files`}`, from(a.project)), h("span", null, `Git cannot combine ${files(c.sure)}. ${hears(a, b)}`))),
+      h("b", null, `A${Math.min(a.n, b.n)} and A${Math.max(a.n, b.n)} change ${c.sure.length === 1 ? "the same file" : `the same ${c.sure.length} files`}`, from(a.project)), h("span", null, `Git cannot combine ${files(c.sure)}. ${hears(c, a, b)}`))),
+    nudges().map(n => (([title, text]) => h("div", { class: `ask${opened.has(`nudge ${n.id}`) ? " whole" : ""}`, "data-key": `nudge ${n.id}` },
+      h("button", { "data-key": `read ${n.id}`, "aria-expanded": String(opened.has(`nudge ${n.id}`)), onclick: () => fold(`nudge ${n.id}`, drawNeeds) }, h("b", null, title, from(n.project)), h("span", null, text)),
+      n.heard ? h("button", { class: "act", "data-key": `away ${n.id}`, "aria-label": "Put away", title: "Put away", onclick: () => away(n) }, icon("x")) : h("button", { class: "act", "data-key": `undo ${n.id}`, onclick: () => unnudge(n) }, "Undo")))(nudged(n))),
     bad.map(r => h("a", { href: `#${r.project}/releases` }, h("b", null, `v${r.version} failed its checks`, from(r.project)), h("span", null, r.note || "Open it for what went into it"))))
 }
 

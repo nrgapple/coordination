@@ -44,7 +44,7 @@ create table if not exists agents (
 );
 alter table agents add column if not exists short text;       -- "now" in a few words, for the small cards
 alter table agents add column if not exists waits int;        -- the agent it waits for, until it says something new
-alter table agents add column if not exists told int[] not null default '{}';   -- who changes the same files, as far as it has been told
+alter table agents drop column if exists told;
 alter table machines add column if not exists clashes jsonb not null default '[]';   -- who there changes the same files: {who: two threads, files, sure: those git cannot combine}
 alter table agents add column if not exists steps jsonb;      -- {to, of}: how many steps it took in every ten minutes, up to the slot "to" (Unix time / 600)
 alter table agents add column if not exists memory real;      -- how full its context is, from 0 to 1 where it sums it up
@@ -95,6 +95,22 @@ alter table machines add column if not exists jobs_for text;
 -- Work that git there has on branches and that is neither in main nor in the next release: {project: [{name, ahead, behind, since, last, issues, loose, who}]}.
 alter table machines add column if not exists branches jsonb not null default '{}';
 
+-- Who has been told that two agents (one < two) change the same files: the two themselves, and whoever puts their work together.
+create table if not exists heard (agent int not null references agents on delete cascade, one int not null, two int not null, at timestamptz not null default now(), primary key (agent, one, two));
+-- The owner asks whoever is in charge of the releases why work is left alone, see nudge.rs.
+create table if not exists nudges (
+  id       bigint generated always as identity primary key,
+  project  text not null references projects,
+  about    jsonb not null,                              -- the branches: [{name, issue, title, ahead}]
+  older    int not null default 0,                      -- how many more there are that were left long ago
+  made     timestamptz not null default now(),
+  agent    int references agents on delete set null,    -- who has heard it
+  heard    timestamptz,
+  answer   text,
+  answered timestamptz,
+  gone     timestamptz                                  -- when the owner put it away
+);
+
 -- Everything that ever changed on the board, by itself through the triggers below. Nothing is taken out of it:
 -- what is removed from the board stays here with what it was, when, and by whom.
 create table if not exists log (
@@ -143,7 +159,7 @@ begin
     before, after);
   return null;
 end $$;
-create or replace trigger noted after insert or update or delete on agents for each row execute function noted('agent', '{changed,said,native,short,steps,memory,opener,hands,made,did,icon,told}');
+create or replace trigger noted after insert or update or delete on agents for each row execute function noted('agent', '{changed,said,native,short,steps,memory,opener,hands,made,did,icon}');
 create or replace trigger noted after insert or update or delete on releases for each row execute function noted('release', '{since,live_at}');
 create or replace trigger noted after insert or update or delete on items for each row execute function noted('item', '{id,added,found}');
 create or replace trigger noted after insert or update or delete on projects for each row execute function noted('project', '{machine}');

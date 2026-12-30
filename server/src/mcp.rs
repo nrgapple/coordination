@@ -228,10 +228,13 @@ pub async fn answer(store: &Store, site: &str, who: &Caller<'_>, version: Option
         "ping" => json!({}),
         "tools/list" => json!({"tools": tools(&store.machines().await?)}),
         "tools/call" => {
-            let (text, wrong) = match call(store, who, word(&p["name"]), &p["arguments"]).await? {
+            let (mut text, wrong) = match call(store, who, word(&p["name"]), &p["arguments"]).await? {
                 Ok(t) => (t, false),
                 Err(t) => (t, true),
             };
+            if let Some(id) = p["arguments"]["me"].as_str().filter(|m| !m.is_empty()).or(who.agent) && let Some(question) = store.asks(id).await? {
+                text += &format!("\n{question}");
+            }
             json!({"content": [{"type": "text", "text": text}], "isError": wrong})
         }
         _ => return fail(if stated.is_some() { 404 } else { 200 }, -32601, "Method not found", Value::Null),

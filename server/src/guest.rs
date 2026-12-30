@@ -33,7 +33,7 @@ pub fn state(all: &Value, project: &Value, until: i64) -> Value {
         out.insert("jobs".into(), if &m["jobs_for"] == key { m["jobs"].clone() } else { json!([]) });
         out.insert("clashes".into(), list(&m["clashes"]).filter_map(|c| {
             let who: Vec<_> = list(&c["who"]).filter_map(name).collect();
-            (who.len() == 2).then(|| json!({"who": who, "files": c["files"], "sure": c["sure"]}))
+            (who.len() == 2).then(|| json!({"who": who, "files": c["files"], "sure": c["sure"], "told": list(&c["told"]).filter(|n| ours().any(|a| a["n"] == **n)).collect::<Vec<_>>()}))
         }).collect());
         out
     }).collect();

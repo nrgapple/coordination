@@ -87,13 +87,13 @@ impl Store {
         let boot = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
         Ok(Store { pool, rev: AtomicU64::new(0), boot })
     }
-    async fn db(&self) -> Result<Object, Fault> {
+    pub async fn db(&self) -> Result<Object, Fault> {
         Ok(self.pool.get().await?)
     }
     pub fn tag(&self) -> String {
         format!("\"{:x}-{:x}\"", self.boot, self.rev.load(Relaxed))
     }
-    fn changed(&self) {
+    pub fn changed(&self) {
         self.rev.fetch_add(1, Relaxed);
     }
     pub async fn ping(&self) -> Result<(), Fault> {
@@ -388,14 +388,10 @@ impl Store {
         if let Some((w, false)) = waits {
             answer += &format!(". A{w} is not at work any more");
         }
-        let mut told: Vec<i32> = vec![];
-        for r in tx.query("select o.n, c -> 'sure' from machines, jsonb_array_elements(clashes) c, agents o
-                           where c -> 'who' ? $1 and c -> 'sure' <> '[]' and c -> 'who' ? o.id and o.id <> $1 order by 1", &[&id]).await? {
-            let files: Vec<String> = r.get::<_, Value>(1).as_array().into_iter().flatten().take(5).filter_map(|f| f.as_str().map(str::to_string)).collect();
-            told.push(r.get(0));
-            answer += &format!(". A{} changes the same, git cannot combine it: {}", r.get::<_, i32>(0), files.join(", "));
+        answer += &crate::nudge::clashes(&tx, id).await?;
+        if let Some(detail) = detail.as_deref().filter(|d| !d.is_empty()) {
+            crate::nudge::answered(&tx, n, detail).await?;
         }
-        tx.execute("update agents set told = $2 where id = $1 and told <> $2", &[&id, &told]).await?;
         // Its icon. The question comes last and seldom.
         let row = tx.query_one("select jsonb_build_object('title', title, 'now', now, 'short', short, 'leads', leads), coalesce(did, 'null'), coalesce(icon, 'null'), extract(epoch from now())::bigint,
                                   coalesce((select name from projects where key = agents.project), '') from agents where id = $1", &[&id]).await?;
@@ -499,6 +495,7 @@ impl Store {
             "select jsonb_build_object('id', id, 'at', extract(epoch from at)::bigint, 'utc', to_char(at at time zone 'UTC', 'YYYY-MM-DD HH24:MI:SS'), 'who', who, 'kind', kind, 'thing', thing, 'name', name, 'was', was, 'now', now)
              from log where kind in ('agent', 'release', 'item') and ($3::bigint is null or id < $3)
                and (project = $1 or (project is null and kind = 'agent' and thing in (select 'A' || n from agents where project = $1)))
+               and not coalesce(now ? 'nudge', false)     -- between the owner and the agent
                and (now -> 'clash' ->> 'with' is null or now -> 'clash' ->> 'with' in (select 'A' || n from agents where project = $1))     -- the files of another project
                and ($2::text is null or thing = $2 or (kind = 'item' and 'v' || (was ->> 'release') = $2))
              order by id desc limit $4", &[&project, &thing, &before, &most]).await?;

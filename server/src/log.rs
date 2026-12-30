@@ -36,6 +36,13 @@ pub fn tell(e: &Value) -> Option<String> {
                 let files: Vec<_> = now["clash"]["files"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
                 said.push(format!("Changes the same as {with}, and git cannot combine it: {}", files.join(", ")));
             }
+            match word(&now["nudge"]) {
+                "asked" => said.push(format!("Asks why this is left alone: {}", word(&now["about"]))),
+                "undone" => said.push("Took the question back".into()),
+                "heard" => said.push("Has heard the owner's question".into()),
+                "answered" => said.push(format!("Answers the owner: “{}”", word(&now["answer"]))),
+                _ => {}
+            }
             if changed("title") && !word(&was["title"]).is_empty() {
                 said.push(format!("Renamed from “{}”", word(&was["title"])));
             }

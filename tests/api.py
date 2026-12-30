@@ -337,10 +337,15 @@ try:
     is_(tool('now', agent='one', text='Both fences stand, looked at in three lights, the gate is open', state='done')[0], f'ok, you are A{one}')
     for sure in ([], ['src/fence.rs'], ['src/fence.rs']):
         two(clashes=[dict(who=['one', 'two'], files=['src/fence.rs', 'src/gate.rs'], sure=sure)])
-    is_([m['clashes'] for m in state()['machines'] if m['id'] == 'mini'], [[dict(who=['one', 'two'], files=['src/fence.rs', 'src/gate.rs'], sure=['src/fence.rs'])]])
+    is_([m['clashes'] for m in state()['machines'] if m['id'] == 'mini'], [[dict(who=['one', 'two'], files=['src/fence.rs', 'src/gate.rs'], sure=['src/fence.rs'], told=[])]])
     is_([[e['text'] for e in log(thing=f'A{a}') if 'the same as' in e['text']] for a in (one, other)], [[f'Changes the same as A{b}, and git cannot combine it: src/fence.rs'] for b in (other, one)])
     is_(tool('now', agent='two', text='Hinges')[0].split('. You have no icon')[0], f'ok, you are A{other}. A{one} changes the same, git cannot combine it: src/fence.rs')
-    is_([a.get('told') for a in two(clashes=[dict(who=['one', 'two'], files=['src/fence.rs', 'src/gate.rs'], sure=['src/fence.rs'])])], [None, [one]])
+    # Whoever is in charge of the releases hears it too, once. The page knows who has.
+    know = lambda: [c['told'] for m in state()['machines'] for c in m['clashes']]
+    is_(know(), [[other]])
+    is_([f'A{one} and A{other} change the same, git cannot combine it: src/fence.rs' in tool('now', agent='boss', text='Looking on')[0] for _ in range(2)], [True, False])
+    is_('change the same' in tool('now', agent='editor', here='gazette', text='Other news')[0], False)
+    is_(know(), [sorted([1, other])])
     two()
     is_(tool('now', agent='two', text='Hinges')[0], f'ok, you are A{other}')
     # Whoever says the same again with a little new hears so. What it did is told in full at the end, that is no repetition.
@@ -362,6 +367,31 @@ try:
     watch(branches=dict(gazette=[]))     # what could not be looked at keeps what it had
     is_({b['name'] for b in state()['branches']}, {'feat/lamps-70', 'well'})
     watch(branches=dict(gazette=[branch('secret-page', 9, who='editor')]))
+
+    # The owner asks whoever is in charge why work is left alone. The next answer to that agent has the question, once, and until then it can be taken back.
+    J = dict(Content_Type='application/json')
+    ask = lambda project='orchard', names=('well', 'feat/lamps-70', 'nothing'), **who: http('/api/nudge', dict(project=project, branches=names, older=4), **(who or dict(Cookie=cookie)), **J)
+    undo = lambda id, **who: http(f'/api/nudge?id={id}', None, method='DELETE', **(who or dict(Cookie=cookie)))[0]
+    is_([ask(Authorization='Bearer ' + keys['mini'])[0], undo(1, Authorization='Bearer ' + keys['mini'])], [401, 401])
+    is_([ask(names=['nothing'])[0], ask(names=[])[0], ask(project='nowhere')[0]], [404, 404, 404])
+    is_(http('/api/nudge', b'project=orchard', Cookie=cookie, Content_Type='application/x-www-form-urlencoded')[0], 415)
+    first = ask()[2]['id']
+    is_([{k: v for k, v in n.items() if k != 'made'} for n in state()['nudges']], [dict(id=first, project='orchard', older=4, about=[dict(name='well', ahead=3), dict(name='feat/lamps-70', issue=70, title='Seventy', ahead=4)])])
+    is_('The owner asks' in tool('now', agent='one', text='Rails')[0], False)     # not the one who is meant
+    is_([undo(first), undo(first), state()['nudges']], [204, 409, []])
+    is_('The owner asks' in tool('now', agent='boss', text='Still looking')[0], False)
+    second = ask()[2]['id']
+    said = tool('board', agent='boss')[0]     # whatever it calls
+    assert 'The owner asks why this is left alone' in said and '\n- well (3 commits)\n- #70 Seventy (feat/lamps-70, 4 commits)\nBesides there are 4 older branches.' in said, said
+    is_([undo(second), state()['nudges'][0]['agent'], 'answer' in state()['nudges'][0]], [409, 1, False])
+    is_('The owner asks' in tool('now', agent='boss', text='Asking around', detail='The well is a copy. The lamps come with v12.')[0], False)
+    is_(state()['nudges'][0]['answer'], 'The well is a copy. The lamps come with v12.')
+    tool('now', agent='boss', text='On with v11', detail='Something else')
+    is_(state()['nudges'][0]['answer'], 'The well is a copy. The lamps come with v12.')
+    is_([e['text'] for e in log(thing='A1') if 'owner' in e['text'] or e['who'] == 'owner'][:5], ['Answers the owner: “The well is a copy. The lamps come with v12.”', "Has heard the owner's question",
+        'Asks why this is left alone: well (3 commits), #70 Seventy (feat/lamps-70, 4 commits)', 'Took the question back', 'Asks why this is left alone: well (3 commits), #70 Seventy (feat/lamps-70, 4 commits)'])
+    is_([http('/api/nudge', dict(seen=second), Cookie=cookie, **J)[0], state()['nudges']], [204, []])
+    ask()     # and one that waits while a guest looks
 
     # An icon shows what kind of agent somebody is for now: by its title, what it says and its files, or the nearest one of the library.
     def kinds():
@@ -427,11 +457,12 @@ try:
     guests = {a['n']: a for a in seen['agents']}
     is_([guests[one]['id'], guests[one]['opener'], guests[other].get('parent')], [f'A{one}', 'another', None])
     is_({a.get('parent') for a in seen['agents']} - {a['id'] for a in seen['agents']}, {None})
-    is_([(m['jobs'], m['clashes']) for m in seen['machines'] if m['id'] == 'mini'], [(['cameras for v11'], [dict(who=[f'A{one}', f'A{other}'], files=['src/fence.rs'], sure=[])])])
+    is_([(m['jobs'], m['clashes']) for m in seen['machines'] if m['id'] == 'mini'], [(['cameras for v11'], [dict(who=[f'A{one}', f'A{other}'], files=['src/fence.rs'], sure=[], told=sorted([1, other]))])])
     assert abs(seen['until'] - time.time() - 86400) < 60, seen['until']
     is_([(b['name'], b.get('agent')) for b in seen['branches']], [('well', None), ('feat/lamps-70', one)])
     is_(set(seen), {'now', 'until', 'projects', 'agents', 'machines', 'releases', 'branches'})
     # Not a word of the other projects, of T3's own names or of what only the owner sees, in all that comes out.
+    assert not any(k in json.dumps([seen, shared('/api/log')[2]]) for k in ('nudge', 'left alone', 'is a copy')), seen
     whole = json.dumps([seen, shared('/api/log')[2], *(shared(f'/api/log?thing=A{a["n"]}&project=gazette')[2] for a in full['agents']), shared('/api/log?thing=owner')[2], shared('/api/log?thing=mini')[2], shared('/api/log?thing=v30')[2]])
     for word in ('gazette', 'Gazette', 'headlines', 'Weekend', 'secret.txt', 'editor', 'stranger', 'Which project', 'example/', '"boss"', '"kid"', '"e1"', 'env', 'Signed', 'link that shows', 'New key', '"did"', 'broadcast-camera', 'secret-page'):
         assert word not in whole, word

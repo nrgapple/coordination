@@ -13,7 +13,7 @@ setTimeout(() => (async () => {
     location.hash = "all"; await wait(40); out.stays = q("#name").textContent + " " + all(".group").length; location.hash = "gazette"; await wait(40); out.stays += " " + q("#name").textContent
     Object.defineProperty(navigator, "clipboard", { value: { writeText: async t => { copied.push(t) } }, configurable: true })
     await go("#A4 > .card > .pill"); await go('[data-key="A5"]'); await wait(50); out.log = all("#A5 .more .log li").length; out.ids = all(".ids").length; out.by = q("#A5 .more .facts:last-of-type").textContent.split(",")[0]
-    out.links = all("#page a[href^=http]").length; location.hash = "orchard/releases"; await wait(40); out.releases = !!q("#releases").offsetParent + " " + all(".release").length
+    out.links = all("#page a[href^=http]").length; location.hash = "orchard/releases"; await wait(40); out.releases = !!q("#releases").offsetParent + " " + all(".release").length + " " + !!q('[data-key="nudge"]')
     out.sideways = document.documentElement.scrollWidth - innerWidth; out.kept = Object.keys(CHOSEN).every(k => k.startsWith("guest ")); out.words = /Gazette|Recipes/.test(document.body.innerText)
     document.body.textContent = "RESULT " + JSON.stringify(out, null, 1) + JSON.stringify(copied) + " END"
     return
@@ -110,6 +110,17 @@ setTimeout(() => (async () => {
     location.hash = "all"; await wait(40); out.acrossAll = all(".across > .group").length; out.lines.push(lines())
     location.hash = "orchard"; await wait(40); await go('[data-key="across"]'); out.back = !document.body.hasAttribute("data-across") && !!q("#agents").offsetParent
   }
+  // Asking why work is left alone: it can be taken back until it is heard, and what comes of it stands on top until it is put away.
+  location.hash = "orchard/releases"; await wait(40)
+  const banner = () => { const b = q("#needs .ask"), r = b?.getBoundingClientRect(); return b ? `${b.textContent.replace(/\s+/g, " ")} ${r.right <= innerWidth && r.left >= 0 && b.lastElementChild.getBoundingClientRect().right <= r.right}` : "none" }
+  out.nudge = [banner()]; const tap = async x => { await go(x); await wait(30); out.nudge.push(banner()) }
+  await tap('[data-key="nudge"]'); out.offers = !!q('[data-key="nudge"]'); await tap('[data-key="undo 7"]'); await tap('[data-key="nudge"]')
+  Object.assign(FIXTURE.nudges[0], { agent: 5, heard: FIXTURE.now - 60 }); await tap('[data-key="undo 7"]'); out.late = q("#toast").textContent
+  FIXTURE.nudges[0].answer = "Both come with the next one. ".repeat(6); await look_up(); const low = q("#needs .ask").offsetHeight; await tap('[data-key="read 7"]'); out.unfolds = q("#needs .ask").offsetHeight > low || innerWidth > 1200
+  await tap('[data-key="away 7"]'); out.nudged = NUDGED; location.hash = "orchard"; await wait(40)
+  // Whoever has heard of a shared file needs no reader, only the sign stays.
+  const clash = FIXTURE.machines[0].clashes[0], warn = () => (q("#needs .warn")?.textContent || "none") + " " + all(".clash").length
+  out.knows = [warn()]; for (const told of [[3], [3, 5], [8]]) { clash.told = told; await look_up(); out.knows.push(warn()) }
   const small = all("button, nav a").filter(b => b.offsetParent && !b.classList.contains("who") && !b.classList.contains("pill") && b.getBoundingClientRect().height < 32).map(b => b.className + b.textContent.slice(0, 12))
   out.low = small.slice(0, 5); out.sideways = document.documentElement.scrollWidth - innerWidth
   document.body.innerHTML = ""; document.body.textContent = "RESULT " + JSON.stringify(out, null, 1) + JSON.stringify(copied, null, 1) + " END"

@@ -5,6 +5,7 @@ mod guest;
 mod kinds;
 mod log;
 mod mcp;
+mod nudge;
 mod preview;
 mod store;
 
@@ -153,6 +154,31 @@ async fn unshare(State(app): Shared, headers: HeaderMap, Query(q): Query<HashMap
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 
+/// Asks about work that is left alone, or puts away what was heard ("seen"). Only the page itself can, as with links.
+async fn nudge(State(app): Shared, headers: HeaderMap, Json(body): Json<Value>) -> Result<Response, Down> {
+    if !signed_in(&app, &headers).await? {
+        return Ok(StatusCode::UNAUTHORIZED.into_response());
+    }
+    if let Some(id) = body["seen"].as_i64() {
+        app.store.seen(id).await?;
+        return Ok(StatusCode::NO_CONTENT.into_response());
+    }
+    let older = body["older"].as_i64().unwrap_or(0).clamp(0, 999) as i32;
+    Ok(match app.store.nudge(body["project"].as_str().unwrap_or(""), &body["branches"], older).await? {
+        Some(id) => Json(json!({"id": id})).into_response(),
+        None => StatusCode::NOT_FOUND.into_response(),
+    })
+}
+
+/// Takes it back, as long as nobody has heard it.
+async fn unnudge(State(app): Shared, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> Result<Response, Down> {
+    if !signed_in(&app, &headers).await? {
+        return Ok(StatusCode::UNAUTHORIZED.into_response());
+    }
+    let undone = app.store.unnudge(q.get("id").and_then(|i| i.parse().ok()).unwrap_or(0)).await?;
+    Ok(if undone { StatusCode::NO_CONTENT } else { StatusCode::CONFLICT }.into_response())
+}
+
 /// The same page for whoever has a link. The three below take nothing but the link, and all they can do is read.
 async fn guest_page(State(app): Shared, Path(token): Path<String>) -> Result<Response, Down> {
     let Some((project, _)) = app.store.shared(&token).await? else {
@@ -292,6 +318,7 @@ async fn main() -> Result<(), Fault> {
         .route("/api/state", get(state))
         .route("/api/log", get(history))
         .route("/api/share", post(share).delete(unshare))
+        .route("/api/nudge", post(nudge).delete(unnudge))
         .route("/s/{token}", get(guest_page))
         .route("/s/{token}/preview.png", get(guest_preview))
         .route("/s/{token}/api/state", get(guest_state))
