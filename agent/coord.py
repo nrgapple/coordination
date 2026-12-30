@@ -12,6 +12,7 @@ is open or at work, and ends with the last one. When T3 is gone it ends too, SIL
 
 config.json and key lie beside this file. See README.md for both.
 """
+from concurrent.futures import ThreadPoolExecutor
 import contextlib
 import itertools
 import json
@@ -34,6 +35,7 @@ T3 = Path(CONF.get('t3', Path.home()/'.t3/userdata'))
 WINDOWS = os.name == 'nt'
 EVERY = CONF.get('every', 15)       # seconds between two looks
 CLASH = CONF.get('clash', 120)      # seconds between two looks at who changes the same files
+APART = CONF.get('branches', 300)   # seconds between two looks at work that is in no release
 AGAIN = 60                          # seconds until the same thing is sent again, as a sign of life
 SILENT = CONF.get('silent', 900)    # seconds without a change in T3's database after which T3 counts as gone
 if not WINDOWS:     # an app started from the Dock knows nothing of Homebrew
@@ -322,12 +324,55 @@ def named(text):
     return [int(n) for n in re.findall(r'(?<![\w/])#([1-9]\d*)\b', text)]
 
 
-class Clashes:
-    """Which files two agents at work are both changing, each in a checkout of their own, and which of them git cannot combine.
-    And which issues each of them works on, by the commits made there. T3 does not always know in which checkout somebody
-    works. Their commands name it."""
+class Checkouts:
+    """The checkouts of a repository and who works in which. T3 does not always know that. Their commands name it."""
+    MAIN = [f'refs/{at}/{name}' for at in ('heads', 'remotes/origin') for name in ('main', 'master')]
     SAID = """select coalesce(json_extract(payload_json, '$.fileName'), json_extract(payload_json, '$.input')) from orchestration_v2_projection_turn_items
               where thread_id = ? and type in ('command_execution', 'file_change', 'dynamic_tool') order by ordinal desc limit 200"""
+    said = {}
+
+    def git(self, root, *args, **env):
+        r = subprocess.run(['git', '-c', 'core.quotepath=off', *args], cwd=root, capture_output=True, encoding='utf-8', errors='replace', timeout=30,
+                           env=dict(os.environ, GIT_OPTIONAL_LOCKS='0', **env), creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        return r.returncode, r.stdout.splitlines()
+
+    def store(self, root):
+        return Path(root, *self.git(root, 'rev-parse', '--git-common-dir')[1][:1]).resolve()/'objects'
+
+    def merge(self, root, store, one, two):
+        """Tries it. What git writes down while it does stays out of the repository and on this drive."""
+        with tempfile.TemporaryDirectory(prefix='try-', dir=HERE) as aside:
+            return self.git(root, 'merge-tree', '--write-tree', '--name-only', '--no-messages', one, two,
+                            GIT_OBJECT_DIRECTORY=aside, GIT_ALTERNATE_OBJECT_DIRECTORIES=str(store))
+
+    def homes(self, root, threads):
+        """Each checkout by its last two folders: where it is, its commit and its branch. And how often each of these threads
+        names it, if that is ten times or more. T3's own word counts as a thousand."""
+        trees, by = {}, {}
+        for block in '\n'.join(self.git(root, 'worktree', 'list', '--porcelain')[1]).split('\n\n'):
+            tree = dict((line + ' ').split(' ', 1) for line in block.splitlines())
+            if 'prunable' not in tree and 'HEAD' in tree and Path(tree['worktree'].strip()).is_dir():
+                trees['/'.join(Path(tree['worktree'].strip()).parts[-2:])] = tree['worktree'].strip(), tree['HEAD'].strip(), tree.get('branch', '').strip()
+        with database() as db:
+            for t in threads:
+                if t['state'] == 'working' or self.said.get(t['id'], [0])[0] != t['changed']:
+                    own = db.execute("select json_extract(payload_json, '$.worktreePath') from orchestration_v2_projection_threads where thread_id = ?", (t['id'],)).fetchone()
+                    times = {'/'.join(Path(own[0]).parts[-2:]): 1000} if own and own[0] else {}
+                    for text, in db.execute(self.SAID, (t['id'],)):
+                        text = re.sub(r'\\+', '/', str(text)[:6000])
+                        for tree in trees:
+                            if tree in text and re.search(re.escape(tree) + r'(?![\w.-])', text):
+                                times[tree] = times.get(tree, 0) + 1
+                    self.said[t['id']] = t['changed'], times
+                for tree, n in self.said[t['id']][1].items():
+                    if tree in trees and n >= 10:
+                        by.setdefault(tree, {})[t['id']] = n
+        return trees, by
+
+
+class Clashes(Checkouts):
+    """Which files two agents at work are both changing, each in a checkout of their own, and which of them git cannot combine.
+    And which issues each of them works on, by the commits made there."""
 
     def __init__(self):
         self.at, self.found, self.work = 0, [], []
@@ -338,45 +383,25 @@ class Clashes:
             chief = {t['id']: t['parent'] for t in threads if t.get('native') and t.get('parent')}
             try:
                 for key in {t['project'] for t in threads}:
-                    ids = {t['id']: t['state'] == 'working' for t in threads if t['project'] == key and
-                           (t['state'] == 'working' or not t.get('native') and not t.get('closed') and t['changed'] > time.time() - 3 * 3600)}
+                    here = [t for t in threads if t['project'] == key and
+                            (t['state'] == 'working' or not t.get('native') and not t.get('closed') and t['changed'] > time.time() - 3 * 3600)]
                     roots = {p['root'] for p in known.values() if p['key'] == key and (Path(p['root'])/'.git').exists()}
-                    if ids:
-                        self.found += [c for root in sorted(roots) for c in self.between(root, ids, chief)]
+                    if here:
+                        self.found += [c for root in sorted(roots) for c in self.between(root, here, chief)]
             except (sqlite3.Error, OSError, subprocess.SubprocessError) as e:
                 print(type(e).__name__, e, file=sys.stderr, flush=True)
             # The latest first. "hands" is not in main yet, "made" is all of the last two days.
             self.work = [dict(who=id, hands=list(dict.fromkeys(hands))[:20], made=list(dict.fromkeys(made))[:20]) for id, (hands, made) in sorted(self.hands.items()) if hands or made]
         return self.found
 
-    def git(self, root, *args, **env):
-        r = subprocess.run(['git', '-c', 'core.quotepath=off', *args], cwd=root, capture_output=True, encoding='utf-8', errors='replace', timeout=30,
-                           env=dict(os.environ, GIT_OPTIONAL_LOCKS='0', **env), creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
-        return r.returncode, r.stdout.splitlines()
-
-    def between(self, root, ids, chief):
-        # Each checkout belongs to whoever names it most often, by its last two folders. T3's own word counts more.
-        trees = {}
-        for block in '\n'.join(self.git(root, 'worktree', 'list', '--porcelain')[1]).split('\n\n'):
-            tree = dict((line + ' ').split(' ', 1) for line in block.splitlines())
-            if 'prunable' not in tree and 'HEAD' in tree and Path(tree['worktree'].strip()).is_dir():
-                trees['/'.join(Path(tree['worktree'].strip()).parts[-2:])] = tree['worktree'].strip(), tree['HEAD'].strip()
-        owner = {}
-        with database() as db:
-            for id in ids:
-                own = db.execute("select json_extract(payload_json, '$.worktreePath') from orchestration_v2_projection_threads where thread_id = ?", (id,)).fetchone()
-                times = {'/'.join(Path(own[0]).parts[-2:]): 1000} if own and own[0] else {}
-                for text, in db.execute(self.SAID, (id,)):
-                    text = re.sub(r'\\+', '/', str(text)[:6000])
-                    for tree in trees:
-                        if re.search(re.escape(tree) + r'(?![\w.-])', text):
-                            times[tree] = times.get(tree, 0) + 1
-                for tree, n in times.items():     # somebody at work comes before somebody who has finished
-                    if tree in trees and n >= 10 and (ids[id], n) > owner.get(tree, ((False, 0),))[0]:
-                        owner[tree] = (ids[id], n), id
+    def between(self, root, threads, chief):
+        trees, by = self.homes(root, threads)
+        working = {t['id']: t['state'] == 'working' for t in threads}
+        # Each checkout belongs to whoever names it most often. Somebody at work comes before somebody who has finished.
+        owner = {tree: max(((working[id], n), id) for id, n in times.items()) for tree, times in by.items()}
         open = {tree: {line[3:].split(' -> ')[-1].strip('"') for line in self.git(trees[tree][0], 'status', '--porcelain', '-uno')[1]} for tree in owner}
         # Only what was committed in that checkout and is not in main counts. A branch also carries what others have done.
-        main = self.git(root, 'for-each-ref', '--format=%(refname)', *(f'refs/{at}/{name}' for at in ('heads', 'remotes/origin') for name in ('main', 'master')))[1]
+        main = self.git(root, 'for-each-ref', '--format=%(refname)', *self.MAIN)[1]
         own = {}
         for tree in owner:
             made = {}
@@ -393,7 +418,7 @@ class Clashes:
                     hands += named(line) if mine else []
                 elif line and mine:
                     own[tree].add(line)
-        store = Path(root, *self.git(root, 'rev-parse', '--git-common-dir')[1][:1])/'objects'
+        store = self.store(root)
         found = {}
         for a, b in itertools.combinations(sorted(owner), 2):
             if owner[a][1] == owner[b][1] or not (owner[a][0][0] and owner[b][0][0]):
@@ -404,13 +429,97 @@ class Clashes:
             both &= both and open[a] | open[b] | set(self.git(root, 'diff', '--name-only', one, two)[1])
             if not both:
                 continue
-            with tempfile.TemporaryDirectory(prefix='try-', dir=HERE) as aside:     # what git writes down while it tries stays out of the repository and on this drive
-                code, lines = self.git(root, 'merge-tree', '--write-tree', '--name-only', '--no-messages', one, two,
-                                       GIT_OBJECT_DIRECTORY=aside, GIT_ALTERNATE_OBJECT_DIRECTORIES=str(store))
+            code, lines = self.merge(root, store, one, two)
             files, sure = found.setdefault(tuple(sorted((owner[a][1], owner[b][1]))), (set(), set()))
             files |= both
             sure |= both & set(lines[1:]) if code == 1 else set()
         return [dict(who=list(who), files=sorted(files)[:20], sure=sorted(sure)[:20]) for who, (files, sure) in sorted(found.items())]
+
+
+class Branches(Checkouts):
+    """Work that is on a branch or in a checkout, but neither in main nor in the candidate of the next release."""
+    LAST = """select thread_id, json_extract(payload_json, '$.worktreePath'), json_extract(payload_json, '$.branch') from orchestration_v2_projection_threads
+              where project_id = ? and deleted_at is null and thread_id not like 'thread:subagent:%' order by updated_at"""
+
+    def __init__(self):
+        self.at, self.found, self.facts = 0, {}, {}
+
+    def look(self, known, threads, candidates):
+        if time.time() - self.at >= APART and shutil.which('git'):
+            self.at, self.found, before, self.facts = time.time(), {}, self.facts, {}
+            for key in sorted({t['project'] for t in threads}):
+                try:
+                    here = [t for t in threads if t['project'] == key and (t['state'] == 'working' or not t.get('native') and t.get('how') != 'deleted')]
+                    ids = [id for id, p in known.items() if p['key'] == key]
+                    stores = {self.store(root): root for root in sorted(known[id]['root'] for id in ids) if (Path(root)/'.git').exists()}
+                    found = [self.apart(root, store, ids, here, candidates.get(key), before) for store, root in stores.items()]
+                    if found and None not in found:
+                        # What nobody has committed yet is being worked on now.
+                        self.found[key] = sorted((b for some in found for b in some), key=lambda b: b['last'] or time.time(), reverse=True)[:60]
+                except Exception as e:  # noqa: BLE001  The other projects and the report go on.
+                    print(type(e).__name__, e, file=sys.stderr, flush=True)
+        return self.found
+
+    def apart(self, root, store, ids, threads, candidate, before):
+        main = sorted(set(self.git(root, 'for-each-ref', '--format=%(objectname)', *self.MAIN)[1]))
+        if not main:
+            return None
+        # Whichever of them is further. The candidate mostly has all of main in it.
+        bases = self.git(root, 'merge-base', '--independent', *main, *([candidate] if candidate else []))[1] or main
+        bases = dict(zip(bases, self.git(root, 'rev-parse', *(base + '^{tree}' for base in bases))[1]))
+        trees, by = self.homes(root, threads)
+        busy, changed = {t['id'] for t in threads if t['state'] == 'working'}, {t['id']: t['changed'] for t in threads}
+        # Whoever works there and names it most often, else whoever was there last, T3's own word first.
+        who = {tree: max(times, key=lambda id: (id in busy, times[id] if id in busy else times[id] >= 1000, changed[id])) for tree, times in by.items()}
+        places = {}
+        for line in self.git(root, 'for-each-ref', '--format=%(objectname) %(refname:lstrip=2)', *('--no-merged=' + base for base in bases), 'refs/heads')[1]:
+            places[line.split(' ', 1)[1]] = line.split(' ', 1)[0], None, None
+        for tree, (path, tip, branch) in sorted(trees.items(), key=lambda t: not t[1][2]):     # those without a branch take what names are left
+            name = branch[len('refs/heads/'):] or tree.split('/')[-1]
+            if name in places or not branch or who.get(tree) in busy:
+                places[name if branch or name not in places else tree] = tip, path, tree
+        last = {}
+        with database() as db:
+            for id, path, branch in (row for id in ids for row in db.execute(self.LAST, (id,))):
+                last['on', branch] = last['in', '/'.join(Path(path or '').parts[-2:])] = id
+
+        def of(place):
+            name, (tip, path, tree) = place
+            id = who.get(tree)
+            key, spot = (tip, *bases, *main), (tip, path, id, changed.get(id))
+            own, behind = self.facts[key] = before.get(key) or self.fact(root, store, bases, main, tip)
+            loose = None if id in busy else before.get(spot)     # where nobody has been since, nothing is counted again
+            if loose is None:
+                loose = len(self.git(path, 'status', '--porcelain')[1]) if path and (own or id in busy) else 0
+            self.facts[spot] = loose
+            said = [int(n) for n in re.findall(r'(?<![\w.])(?<!\d-)([1-9]\d{0,4})(?![\w.]|-\d)', name)]     # a date is none
+            told = [n for _, _, what in own for n in named(what)]
+            return own, dict(name=name, ahead=len(own), behind=behind, since=min((made for made, _, _ in own), default=None), last=max((at for _, at, _ in own), default=None),
+                             issues=list(dict.fromkeys(said + sorted(told, key=told.count, reverse=True)))[:5], loose=loose, who=id or last.get(('in', tree)) or last.get(('on', name)))
+        with ThreadPoolExecutor(2) as pool:
+            found = list(pool.map(of, places.items()))
+        # What another one has too counts only there. A commit that was moved keeps when it was made and what it says.
+        kept = []
+        for own, b in sorted(found, key=lambda f: (len(f[0]), f[1]['who'] in busy, f[1]['last'] or 0, f[1]['name']), reverse=True):
+            has = {(made, what) for made, _, what in own}
+            if any(has <= other for other, _ in kept):
+                has, b = set(), dict(b, ahead=0, since=None, last=None)
+            if has or b['loose'] and b['who'] in busy:
+                kept.append((has, b))
+        return [b for _, b in kept]
+
+    def fact(self, root, store, bases, main, tip):
+        """The commits that are in none of the bases, also not under another id: when they were made, when they came here and
+        what they say. And how many commits of main are missing."""
+        own = None
+        for base, tree in bases.items():
+            made = self.git(root, 'log', '--no-merges', '--cherry-pick', '--right-only', '--format=%H %at %ct %s', f'{base}...{tip}')[1]
+            own = [line for line in made if own is None or line in own]
+            if not own or self.merge(root, store, base, tip) == (0, [tree]):
+                own = []
+                break
+        own = [(line + ' ').split(' ', 3)[1:] for line in own]
+        return [(int(made), int(at), what.strip()) for made, at, what in own], int(self.git(root, 'rev-list', '--count', *main, '^' + tip)[1][0])
 
 
 def jobs():
@@ -556,7 +665,7 @@ def watch(once=False):
     releases, told = publishers(), {}
     last, sent, quiet, busy = None, 0, None, False
     env, work = (T3/'environment-id').read_text().strip(), Work()
-    clashes, did = Clashes(), Did()
+    clashes, did, branches = Clashes(), Did(), Branches()
     while True:
         try:
             known = projects()
@@ -571,6 +680,7 @@ def watch(once=False):
                 for key, r in releases.items():
                     if r.ask() != told.get(key):
                         seen['releases'][key].update(r.ask())
+            seen['branches'] = branches.look(known, seen['threads'], {key: r['candidate']['sha'] for key, r in seen.get('releases', {}).items() if r['candidate']})
             used = {t['project'] for t in seen['threads']} | set(releases)
             seen['projects'] = {p['key']: {k: v for k, v in p.items() if k != 'root'} for p in known.values() if p['key'] in used and 'name' in p}
             key = json.dumps(seen, sort_keys=True)

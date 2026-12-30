@@ -3,7 +3,7 @@
 
   tests/watch.py
 
-Runs agent/coord.py against a small T3 database and a server that writes down what it gets. Takes about 35 seconds.
+Runs agent/coord.py against a small T3 database and a server that writes down what it gets. Takes about 40 seconds.
 """
 import http.server
 import json
@@ -41,7 +41,7 @@ board = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Board)
 threading.Thread(target=board.serve_forever, daemon=True).start()
 (HOME/'key').write_text('none')
 (HOME/'environment-id').write_text('env-1')
-(HOME/'config.json').write_text(json.dumps(dict(url=f'http://127.0.0.1:{board.server_port}', t3=str(HOME), every=1.5, silent=6, clash=3, same={'orchard-films': 'orchard'}, hide=['diary'])))
+(HOME/'config.json').write_text(json.dumps(dict(url=f'http://127.0.0.1:{board.server_port}', t3=str(HOME), every=1.5, silent=6, clash=3, branches=3, same={'orchard-films': 'orchard'}, hide=['diary'])))
 
 
 def git(at, *args):
@@ -75,7 +75,32 @@ for name, roof in [('else', 'steep\n'), ('boss', 'round\n')]:
     write(f'trees/{name}', says=f'WIP roof #8, see other/orchard#99', roof=roof)
 git('trees/film', 'merge', '-q', 'else')
 (HOME/'trees/film/tree.txt').write_text('not committed\n')
-untouched = {str(p) for p in (HOME/'orchard/.git').rglob('*')}
+# Branches nobody is at. One came into main as a copy and one as a single commit, so nothing is left of them. "old-lamps" has the
+# first commit of "feat/lamps-12" under another id. One checkout is on no branch, and one has only files nobody has committed.
+for name in ('feat/lamps-12', 'copied', 'pressed', 'old-lamps', 'none'):
+    git('orchard', 'worktree', 'add', '-q', *(['--detach'] if name == 'none' else ['-b', name]), str(HOME/'trees'/name))
+write('trees/feat/lamps-12', says='First lamp (#5)', lamp='one\n')
+git('trees/feat/lamps-12', 'commit', '-q', '--amend', '--no-edit', '--date=@1767000000')
+write('trees/none', says='On no branch', bench='long\n')
+write('trees/copied', says='A well (#6)', well='deep\n')
+write('orchard', says='Something else', path='gravel\n')
+git('orchard', 'cherry-pick', 'copied')
+git('trees/none', 'cherry-pick', 'copied')
+for text in ('one\n', 'two\n'):
+    write('trees/pressed', says=f'Hedge {text}', hedge=text)
+git('orchard', 'merge', '-q', '--squash', 'pressed')
+git('orchard', 'commit', '-qm', 'The hedge')
+git('trees/old-lamps', 'reset', '-q', '--hard', 'main')
+git('trees/old-lamps', 'cherry-pick', 'feat/lamps-12')
+write('trees/feat/lamps-12', says='More lamps (#30, #5)', lamp='two\n')
+for name in ('copied', 'pressed', 'old-lamps', 'feat/lamps-12'):
+    git('orchard', 'worktree', 'remove', str(HOME/'trees'/name))
+git('orchard', 'worktree', 'add', '-qb', 'shed', str(HOME/'trees/shed'))
+(HOME/'trees/shed/new.txt').write_text('not committed\n')
+# Not only which files there are, also whether one was written to. Of its objects git only renews the date when a merge it tries
+# makes one that is there already.
+files = lambda: {(str(p), 'objects' not in p.parts and p.lstat().st_mtime_ns) for at in ('orchard', 'trees') for p in (HOME/at).rglob('*')}
+untouched = files()
 
 t3 = sqlite3.connect(HOME/'statev2.sqlite', isolation_level=None, check_same_thread=False)
 t3.executescript('''
@@ -198,7 +223,16 @@ try:
     # Their own commits tell what each of them works on. "film" only carries what somebody else did for #8.
     is_(got[-1]['work'], [dict(who='boss', hands=[8, 4, 70], made=[8, 4, 70]), dict(who='film', hands=[4, 70], made=[4, 70])])
     is_(list(HOME.glob('try-*')), [])
-    is_({str(p) for p in (HOME/'orchard/.git').rglob('*')} ^ untouched, set())     # and nothing was written there
+    # Work that is in no release. "else" is all in "film", and what is in main under another id is not there.
+    until(lambda: any(b['who'] == 'film' for b in got[-1]['branches']['orchard']), 8, 'Nobody says who is at a branch')
+    found = {b['name']: b for b in got[-1]['branches']['orchard']}
+    is_({name: (b['ahead'], b['behind'], sorted(b['issues']), b['loose'], b['who']) for name, b in found.items()}, {
+        'film': (2, 3, [4, 8, 70], 1, 'film'), 'boss': (2, 3, [4, 8, 70], 0, 'boss'), 'feat/lamps-12': (2, 3, [5, 12, 30], 0, None), 'none': (1, 3, [], 0, None)})
+    is_([found['feat/lamps-12'][k] for k in ('since', 'issues')], [1767000000, [12, 5, 30]])     # its name first, then what is named most
+    assert all(b['since'] <= b['last'] and time.time() - 300 < b['last'] < time.time() for b in found.values()), found
+    is_([b['last'] for b in got[-1]['branches']['orchard']], sorted((b['last'] for b in found.values()), reverse=True))
+    is_(set(got[-1]['branches']), {'orchard'})     # the other project has no repository
+    is_(files() ^ untouched, set())     # and nothing was written there
     t3.execute("update orchestration_v2_projection_runs set status = 'completed', completed_at = ? where thread_id = 'film'", (iso(),))
     until(lambda: not got[-1]['clashes'], 8, 'The warning stays')
     ended = time.time()
@@ -215,6 +249,49 @@ try:
     t3.execute("update orchestration_v2_projection_runs set status = 'completed', completed_at = ? where thread_id = 'boss'", (iso(),))
     until(lambda: not reporters(), 6, 'The report goes on after the call')
     print('All good after a call from a shell')
+
+    # The same without a report, for what would take one long: the next release, checkouts without commits, other repositories.
+    sys.path.insert(0, str(HOME))
+    import coord
+    known, someone = coord.projects(), dict(id='digger', project='orchard', state='working', changed=1)
+    names = lambda candidate=None, *threads, of=None: {b['name']: b['ahead'] for b in (of or coord.Branches()).look(known, [someone, *threads], {'orchard': candidate})['orchard']}
+    everything = {'film': 2, 'boss': 2, 'feat/lamps-12': 2, 'none': 1}
+    is_(names(), everything)
+    # The next release has "boss" as it is, and the lamps as copies on top of main.
+    git('orchard', 'worktree', 'add', '-q', '--detach', str(HOME/'trees/next'), 'main')
+    git('trees/next', 'merge', '-q', 'boss')
+    git('trees/next', 'cherry-pick', 'main..feat/lamps-12')
+    candidate = git('trees/next', 'rev-parse', 'HEAD').strip()
+    is_(names(candidate), {'film': 2, 'none': 1})
+    write('orchard', says='Main goes on', gravel='red\n')
+    is_(names(candidate), {'film': 2, 'none': 1})
+    git('orchard', 'worktree', 'remove', str(HOME/'trees/next'))
+    # Somebody is at work where nothing is committed, and where another branch has all that is.
+    for tree in ('shed', 'else'):
+        for n in range(10):
+            t3.execute('insert into orchestration_v2_projection_turn_items values (?, ?, ?, ?, ?)', ('digger', len(tree) * 100 + n, 'command_execution', iso(), json.dumps(dict(input=f'cd {HOME}/trees/{tree}'))))
+    is_(names(), {'shed': 0, **everything})
+    (HOME/'trees/else/new.txt').write_text('not committed\n')
+    look = coord.Branches()
+    is_(names(of=look), {'shed': 0, 'else': 0, **everything})
+    is_([(b['since'], b['last'], b['loose'], b['who']) for b in look.found['orchard'] if not b['ahead']], [(None, None, 1, 'digger')] * 2)
+    # A second look asks git only about what is new.
+    asked, fact = [], look.fact
+    look.fact = lambda *a: asked.append(a[-1]) or fact(*a)
+    look.at = 0
+    is_((names(of=look), asked), ({'shed': 0, 'else': 0, **everything}, []))
+    write('trees/none', says='Another bench', bench='short\n')
+    look.at = 0
+    is_((names(of=look)['none'], asked), (2, [git('trees/none', 'rev-parse', 'HEAD').strip()]))
+    # One repository with nothing on branches, one that is broken.
+    for name in ('barn', 'ruin'):
+        (HOME/name/'.git').mkdir(parents=True)
+        known[name] = dict(key=name, root=str(HOME/name))
+    git('barn', 'init', '-qb', 'main')
+    write('barn', hay='dry\n')
+    look = coord.Branches().look(known, [someone, dict(someone, id='a', project='barn'), dict(someone, id='b', project='ruin')], {})
+    is_((set(look), look['barn']), ({'orchard', 'barn'}, []))
+    print('All good with branches')
 finally:
     for a in agents:
         a.poll() is None and a.kill()

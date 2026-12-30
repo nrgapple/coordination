@@ -426,11 +426,12 @@ const you = kids => h("li", { class: "me" }, h("div", { class: "you" }, guest ? 
 // The lines from whoever sent somebody to whom they sent, in one picture under the cards. Green towards those at work, with
 // something moving along it, red towards somebody who is stuck, orange towards somebody nobody hears from.
 // A dashed line with a point at its end from whoever waits to whom they wait for, beside the others.
+let gap = 0   // between one card and the next beside it
 function dashed(a, box) {
   const [one, two] = [a.n, a.waits].map(n => $(`A${n}`)?.firstElementChild.getBoundingClientRect())
   if (!one || !two) return []
   const right = one.right <= two.left, left = two.right <= one.left, n = v => v.toFixed(1)
-  const x0 = (left ? one.left : one.right) - box.left, x1 = (right ? two.left : two.right) - box.left, way = right ? 1 : -1, bend = right || left ? Math.max(24, Math.abs(x1 - x0) / 2) : 30
+  const x0 = (left ? one.left : one.right) - box.left, x1 = (right ? two.left : two.right) - box.left, way = right ? 1 : -1, bend = right || left ? Math.max(24, Math.abs(x1 - x0) / 2) : Math.max(30, gap * .58)
   const y0 = one.top + one.height * (right || left ? .82 : .3) - box.top, y1 = two.top + two.height * (right || left ? .82 : two.top > one.top ? .3 : .7) - box.top, tip = x1 - way * 6
   return [[`waits ${a.n}`, `M${n(x0)} ${n(y0)}C${n(x0 + (left ? -bend : bend))} ${n(y0)} ${n(tip - way * bend)} ${n(y1)} ${n(tip)} ${n(y1)}`],
     [`tip ${a.n}`, `M${n(x1)} ${n(y1)}l${-way * 7}-4v8z`]]
@@ -453,9 +454,10 @@ function wires() {
     const kind = ["stop", "go", "lost"].find(k => looks.includes(k)) || "idle"
     const x = to.left - box.left, y = to.top - box.top + (flat ? to.height / 2 : Math.min(to.height / 2, 15)), n = v => v.toFixed(1)
     let d
-    if (flat) {   // out of the middle of the card, along the post, into the middle of the next
-      const x0 = from.right - box.left, y0 = (from.top + from.bottom) / 2 - box.top, post = x0 + (x - x0) * .3, r = Math.min(9, Math.abs(y - y0) / 2), s = Math.sign(y - y0)
-      d = r < 1 ? `M${n(x0)} ${n(y0)}H${n(x)}` : `M${n(x0)} ${n(y0)}H${n(post - r / 2)}Q${n(post)} ${n(y0)} ${n(post)} ${n(y0 + s * r)}V${n(y - s * r)}Q${n(post)} ${n(y)} ${n(post + r)} ${n(y)}H${n(x)}`
+    if (flat) {   // one swing from the middle of the card into the next, and straight where a badge sits on it
+      const x0 = from.right - box.left, y0 = (from.top + from.bottom) / 2 - box.top, end = x - Math.min(li.querySelector(":scope > .hop") ? 36 : 6, (x - x0) * .45), m = (x0 + end) / 2
+      gap = x - x0
+      d = `M${n(x0)} ${n(y0)}` + (Math.abs(y - y0) < 1 ? `H${n(x)}` : `C${n(m)} ${n(y0)} ${n(m)} ${n(y)} ${n(end)} ${n(y)}H${n(x)}`)
     } else {
       const post = li.getBoundingClientRect().left - box.left - 8
       d = `M${n(post)} ${n(from.bottom - box.top)}V${n(y - 8)}Q${n(post)} ${n(y)} ${n(post + 8)} ${n(y)}H${n(x)}`
@@ -668,7 +670,7 @@ function branches(next) {
       }))],
     old.length > 0 && h("div", { class: "older" },
       h("button", { class: "unfold", "aria-expanded": String(open), "data-key": "branches", onclick: () => fold("branches", drawReleases) }, icon("more"), `${count(old.length, "older branch", "older branches")} nobody works on`),
-      open && h("ul", { class: "items" }, old.map(b => h("li", { "data-key": `branch ${b.name}`, title: b.name }, h("span", { class: "what" }, topic(b)), h("small", null, count(b.ahead, "commit"), ", ", since(b.last, "", " ago")))))))
+      open && h("ul", { class: "items" }, old.map(b => h("li", { "data-key": `branch ${b.name}`, title: b.name }, h("span", { class: "what" }, topic(b)), h("small", null, b.last ? [count(b.ahead, "commit"), ", ", since(b.last, "", " ago")] : `${count(b.loose, "file")} not committed`))))))
 }
 
 function drawReleases() {

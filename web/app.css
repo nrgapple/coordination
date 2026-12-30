@@ -423,9 +423,10 @@ progress::-moz-progress-bar { background: var(--tone) }
   [data-across] #everything { display: none }
   [data-across] #tree { overflow: auto hidden; padding: .2rem .5rem 1.5rem 0; scrollbar-width: thin; scrollbar-color: var(--line) transparent }
 }
-/* A card takes its share of the free width, up to a size that still reads well (--most). The lines between them take what is left.
+/* Of the free width the lines get their share first (--lines), so that they can be told apart. A card gets the rest, between
+   the size it needs (--least) and one that still reads well (--most), and what it leaves goes to the lines as well.
    --air is what is free below the tree, see airy() in app.js. */
-.across { --all: 100cqi; --step: calc((var(--all) - .6rem) / var(--deep, 2) - var(--out)); --out: .8rem; --least: 13rem; --most: 26rem; --arm: clamp(1.7rem, max(var(--step) * .1, var(--step) - var(--most)), 7rem); --wide: clamp(var(--least), var(--step) - var(--arm), var(--most)); display: grid; gap: 1rem; width: max-content }
+.across { --all: 100cqi; --step: calc((var(--all) - .6rem) / var(--deep, 2) - var(--out)); --out: .8rem; --least: 13rem; --most: 20rem; --lines: .3; --arm: clamp(1.7rem, max(min(var(--step) * var(--lines), var(--step) - var(--least)), var(--step) - var(--most)), 14rem); --wide: clamp(var(--least), var(--step) - var(--arm), var(--most)); display: grid; gap: 1rem; width: max-content }
 .across li { display: flex; align-items: center; position: relative }
 .across .card { flex: none; width: var(--wide) }
 .across .card:has(.more) { width: max(25rem, var(--wide)) }
@@ -434,7 +435,7 @@ progress::-moz-progress-bar { background: var(--tone) }
 .next > li { padding: .25rem 0 }
 .next > li:not(:has(> .slim, > .next)) { padding-block: calc(.25rem + var(--air, 0px)) }
 .next > li:has(> .slim) { padding: 0 }
-.hop { position: absolute; left: calc(var(--arm) / -2 + .1rem); top: 50%; translate: -50% -50%; display: grid; place-items: center; width: 1.4rem; height: 1.4rem; border-radius: 50%; border: 1.5px solid var(--blue); background: var(--bg); color: var(--blue); font-size: .8rem }
+.hop { position: absolute; left: -1.15rem; top: 50%; translate: -50% -50%; display: grid; place-items: center; width: 1.4rem; height: 1.4rem; border-radius: 50%; border: 1.5px solid var(--blue); background: var(--bg); color: var(--blue); font-size: .8rem }
 .across .head:not(:has(> .face)) { grid-template-columns: minmax(0, 1fr) }
 .across .head { padding: .45rem .65rem; font-size: .84rem }
 .across .now { font-size: .8rem }
@@ -470,7 +471,7 @@ progress::-moz-progress-bar { background: var(--tone) }
 .you { flex: none; width: 3.1rem; height: 3.1rem; display: grid; place-items: center; border-radius: 50%; border: 1px solid var(--line); background: var(--side); font-size: .85rem; font-weight: 600 }
 .me > .next > li { padding: .5rem 0 }
 /* Without details: small and nearly square. */
-.across[data-small] { --out: .5rem; --least: 9.25rem; --most: 19rem; gap: .7rem }
+.across[data-small] { --out: .5rem; --least: 9.25rem; --most: 14rem; --lines: .42; gap: .7rem }
 [data-small] .card:not(.slim, :has(.more)) .head { min-height: 4.7rem; grid-template-rows: auto 1fr auto; align-content: stretch; padding: .45rem .55rem; gap: .15rem }
 [data-small] .card:not(.slim, :has(.more)) .title { grid-row: 2; font-size: .8rem; line-height: 1.25 }
 [data-small] .head[aria-expanded=false] .title span { -webkit-line-clamp: 3; line-clamp: 3 }
