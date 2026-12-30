@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Puts the page and a state into one file that opens without the server.
 
-  tests/page.py OUT.html [STATE.json] [--at HASH] [--open KEY,KEY] [--keep KEY=VALUE,…] [--slow all or log] [--guest] [--nudge waiting|heard|answered] [--press SELECTOR,SELECTOR] [--taps]
+  tests/page.py OUT.html [STATE.json] [--at HASH] [--open KEY,KEY] [--keep KEY=VALUE,…] [--slow all or log] [--guest] [--nudge [all-]waiting|heard|answered] [--press SELECTOR,SELECTOR] [--taps]
 
 Without a state it is a made-up busy evening: a stuck agent, checks running, a computer that went quiet.
 HASH is what is looked at: orchard, orchard/releases, all. KEY is what is unfolded: A3, v53, history.
@@ -122,11 +122,11 @@ def main():
     out, *state = [a for a in args if not a.startswith('--')]
     state = json.loads(Path(state[0]).read_text()) if state else evening()
     state['now'] = int(time.time()) if not state.get('now') else state['now']
-    if how:     # waiting, heard or answered
-        t = state['now']
-        state['nudges'] = [dict(id=7, project='orchard', older=6, made=t - 400, about=[dict(name='feat/scarecrow', ahead=1), dict(name='feat/well-31', issue=31, title='The old well can be used', ahead=2)],
+    if how:     # waiting, heard or answered, about what is left alone or about all
+        t, general, how = state['now'], how.startswith('all-'), how.removeprefix('all-')
+        state['nudges'] = [dict(id=7, project='orchard', older=6, made=t - 400, about=[dict(name='feat/scarecrow', ahead=1), dict(name='feat/well-31', issue=31, title='The old well can be used', ahead=2)], general=general,
                                 **(dict(agent=5, heard=t - 240) if how != 'waiting' else {}),
-                                **(dict(answer='The scarecrow waits for new cloth and comes with v56. The well went out with v54, what is left there is a copy. I am taking it away.', answered=t - 60) if how == 'answered' else {}))]
+                                **(dict(answer='#31: went out with v54, this is a copy. I am taking it away.\nScarecrow: waits for new cloth. A3 does it tomorrow, for v56.', answered=t - 60) if how == 'answered' else {}))]
     if '--guest' in args:
         state = guest(state, where.split('/')[0])
     else:
@@ -144,7 +144,7 @@ const nudging = (url, how) => {{   // as the server does it
   const all = FIXTURE.nudges ||= [], body = how.body && JSON.parse(how.body); NUDGED.push([how.method, url, how.body].filter(Boolean).join(" "))
   if (how.method === "DELETE") return new Response(null, {{status: all[0]?.heard ? 409 : (all.length = 0, 204)}})
   if (body.seen) {{ all.length = 0; return new Response(null, {{status: 204}}) }}
-  all.push({{id: 7, project: body.project, older: body.older, made: FIXTURE.now, about: FIXTURE.branches.filter(b => body.branches.includes(b.name)).map(b => ({{name: b.name, issue: b.issues[0], title: b.title, ahead: b.ahead}}))}})
+  all.push({{id: 7, project: body.project, older: body.older, general: !!body.working, made: FIXTURE.now, about: FIXTURE.branches.filter(b => [...body.branches, ...body.working || []].includes(b.name)).map(b => ({{name: b.name, issue: b.issues[0], title: b.title, ahead: b.ahead}}))}})
   return new Response('{{"id": 7}}')
 }}
 fetch = async (url, how) => url.includes("/api/nudge") ? nudging(url, how) : url.startsWith("/i/") ? new Response(PICTURES[url.slice(3)]) : url.includes("/api/share") ? new Response(how.method === "DELETE" ? (FIXTURE.shares = [], null) : (FIXTURE.shares.push({{project: JSON.parse(how.body).project, until: FIXTURE.now + 86400}}), '{{"path": "/s/0123456789abcdef0123456789abcdef01234567"}}'), {{status: how.method === "DELETE" ? 204 : 200}}) : {json.dumps(slow)} && ({json.dumps(slow)} === "all" || url.includes("/api/log")) ? new Promise(() => {{}}) : new Response(JSON.stringify(url.includes("/api/log") ? LOG : FIXTURE), {{headers: {{etag: "x"}}}})

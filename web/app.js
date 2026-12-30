@@ -56,6 +56,10 @@ function icon(name) {
     warn: "M8 2.500 14.500 13.500h-13zM8 6.500v3.500M8 11.800h.01",
     more: "M6 4l4 4-4 4",
     log: "M8 4.500V8l2.500 1.500M2.500 8a5.500 5.500 0 1 0 1.700-4L2.500 5.500M2.500 2.500v3h3",
+    bell: "M4 11.500V7.500a4 4 0 0 1 8 0v4M2.500 11.500h11M6.800 13.800h2.400",
+    clock: "M8 2.500a5.500 5.500 0 1 0 0 11 5.500 5.500 0 0 0 0-11M8 5v3l2 1.500",
+    check: "M3 8.500l3.200 3.200L13 4.800",
+    reply: "M2.500 3.500h11v7.500H7.500l-3 2.500V11h-2z",
     x: "M4.500 4.500l7 7M11.500 4.500l-7 7",
     pick: "M8 2.500 13.500 8 8 13.500 2.500 8z",
     on: "M3 3h10v10H3zM5.500 8l2 2 3-4",
@@ -836,23 +840,47 @@ const plainly = b => {
   const name = b.name.split("/").at(-1).replace(/[-_]+\d+$/, "").replace(/[-_]+/g, " ")
   return name[0].toUpperCase() + name.slice(1)
 }
-// The question to whoever is in charge of the releases: why is this left alone? It goes out with the next answer to that agent, so
-// until then it can be taken back. What comes of it stands on top until it is put away.
+// What the owner asks whoever is in charge of the releases: what comes when of all that is not released yet, or only of what is left
+// alone, and why it is. One at a time. It goes out with the next answer to that agent, so until then it can be taken back. What comes of it stands
+// on top until it is put away.
 const chief = key => state.agents.find(a => a.project === key && /release/i.test(a.leads || ""))      // as in nudge.rs
 const nudges = () => (state.nudges || []).filter(n => !pick || n.project === pick)
+const question = general => general ? "What is coming, and when?" : "Why, will it be done, and when?"
 function nudged(n) {
-  const a = n.heard ? state.agents.find(a => a.n === n.agent) : chief(n.project), name = a ? `A${a.n}` : "The coordinator"
-  const all = [...new Set(n.about.map(b => b.issue ? `#${b.issue}` : `“${b.title || plainly(b)}”`))], about = all.length > 2 ? `${all.slice(0, 2).join(", ")} and ${all.length - 2} more` : all.join(" and ")
-  return n.answer ? [`${name} answers`, n.answer] : n.heard ? [`${name} has been nudged`, [since(n.heard, "", " ago"), ` about ${about}. No answer yet`]]
-    : !a ? ["The nudge waits", "Nobody is in charge of the releases. Whoever takes them over hears it"]
-    : [`Nudge for ${name}`, `Why ${all.length > 1 ? "are" : "is"} ${about} left alone? ${name} hears it ${look(a) === "working" ? "with its next report" : "when it is at work again"}`]
+  const a = chief(n.project)
+  const all = [...new Set(n.about.map(b => b.issue ? `#${b.issue}` : `“${b.title || plainly(b)}”`))], about = n.general ? "everything not released yet" : all.length > 2 ? `${all.slice(0, 2).join(", ")} and ${all.length - 2} more` : all.join(" and ")
+  if (n.answer) return ["The coordinator answers", n.answer, "reply"]
+  if (n.heard) return ["The coordinator was nudged", [since(n.heard, "", " ago"), ` about ${about}. No answer yet`], "check", [since(n.heard, "", " ago"), ". No answer yet"]]
+  if (!a) return ["Nudge for the coordinator", "Nobody is in charge of the releases. Whoever takes them over hears it", "clock"]
+  const hears = `Goes out ${look(a) === "working" ? "with its next report" : "when it is at work again"}`
+  return ["Nudge for the coordinator", `About ${about}: ${question(n.general)} ${hears}`, "clock", hears]
+}
+const act = (n, where = "") => n.heard ? h("button", { class: "act", "data-key": `away ${n.id}${where}`, "aria-label": "Put away", title: "Put away", onclick: () => away(n) }, icon("x"))
+  : h("button", { class: "act", "data-key": `undo ${n.id}${where}`, disabled: !n.id, onclick: () => unnudge(n) }, "Undo")
+// The button says what it asks. Once tapped it stays where it is and says what became of it.
+function asking(general, left, live, older) {
+  const n = nudges()[0], mine = n && !!n.general === general
+  if (guest || !mine && !chief(pick)) return
+  if (mine) {
+    const [title, text, sign, here = text] = nudged(n)
+    return h("div", { class: "nudge", role: "status", "data-key": general ? "asked all" : "asked", "data-sign": sign }, icon(sign), h("span", null, h("b", null, title), h("small", null, here)), act(n, " here"))
+  }
+  const busy = n && !n.answer
+  return h("button", { class: "nudge", "data-key": general ? "nudge all" : "nudge", disabled: busy, onclick: () => nudge(general, left, live, older) }, icon("bell"),
+    h("span", null, h("b", null, "Ask the coordinator"),
+      h("small", null, busy ? "After the other question is answered" : question(general))), h("i", { class: "act" }, "Nudge"))
 }
 const tell = (method, path, body) => fetch(path, { method, ...(body && { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }) }).catch(() => ({}))
-async function nudge(left, older) {
-  if (!(await tell("POST", "/api/nudge", { project: pick, branches: left.map(b => b.name), older })).ok) return say("The server did not answer. Nobody has been nudged")
+let tapped = 0
+async function nudge(general, left, live, older) {
+  // Shown at once. The server's own word replaces it.
+  const was = state.nudges, names = list => list.map(b => b.name)
+  state.nudges = [{ id: 0, project: pick, general, older, made: now(), about: [...live, ...left].map(b => ({ name: b.name, issue: b.issues[0], title: b.title })) }]; tapped = performance.now(); draw()
+  if (!(await tell("POST", "/api/nudge", { project: pick, branches: names(left), ...(general && { working: names(live) }), older })).ok) { state.nudges = was; draw(); return say("The server did not answer. Nobody has been nudged") }
   look_up()
 }
 async function unnudge(n) {
+  if (performance.now() - tapped < 600) return     // "Undo" comes up where "Nudge" was, and this is still the same tap
   const r = await tell("DELETE", `/api/nudge?id=${n.id}`)
   say(r.ok ? "Taken back. Nobody has heard it" : r.status === 409 ? "Too late, it has just been heard" : "The server did not answer")
   look_up()
@@ -868,7 +896,6 @@ function branches(next) {
   for (const r of list) for (const i of r.items) if (i.issue && (r.phase === "live" || i.state === "merged")) over[i.issue] = Math.max(over[i.issue] || 0, r.phase === "live" ? r.live_at || r.since : now())
   const rank = b => by(b) && awake(by(b)) ? 0 : b.last > now() - 12 * 3600 && b.last > (over[b.issues[0]] || 0) ? 1 : 2, [live, left, old] = [0, 1, 2].map(r => all.filter(b => rank(b) === r))
   if (!all.length) return
-  const lead = !guest && chief(pick), asked = nudges()[0]
   const open = opened.has("branches"), fresh = [...live, ...left], sum = fresh.reduce((n, b) => n + b.ahead, 0), most = Math.max(1, ...live.map(b => b.ahead))
   const short = some => h("ul", { class: "items" }, [...Map.groupBy(some, b => b.issues[0] ?? b.name).values()].map(of => {   // one line for each issue
     const b = of[0], sum = of.reduce((n, b) => n + b.ahead, 0)
@@ -878,6 +905,7 @@ function branches(next) {
   return h("section", { class: "release apart", "data-key": "apart" },
     h("h2", null, "Not in a release yet"),
     fresh.length > 0 && h("p", { class: "tally" }, `${count(sum, "commit")} on ${count(fresh.length, "branch", "branches")}, neither live nor in ${next ? `v${next.version}` : "a release"}`),
+    asking(true, left, live, old.length),
     live.length > 0 && h("h3", null, "Being worked on"),
     live.length > 0 && h("ul", { class: "branches" }, live.sort((a, b) => b.ahead - a.ahead).map(b => {
         const a = by(b)
@@ -889,8 +917,7 @@ function branches(next) {
           svg("svg", { "aria-hidden": "true", class: "much" }, svg("rect", { width: `${Math.max(2, b.ahead / most * 100)}%`, height: "100%" })))
       })),
     left.length > 0 && h("div", { class: "left" },
-      h("div", { class: "row" }, h("h3", null, "Left alone"), lead && !asked && h("button", { "data-key": "nudge", onclick: () => nudge(left, old.length) }, `Nudge A${lead.n}`)),
-      h("p", { class: "tally" }, asked ? (([title, text]) => [h("b", null, title), ". ", text])(nudged(asked)) : "Somebody was on it within the last half day, and nobody is now"), short(left)),
+      h("h3", null, "Left alone"), h("p", { class: "tally" }, "Somebody was on it within the last half day, and nobody is now"), short(left), asking(false, left, [], old.length)),
     old.length > 0 && h("div", { class: "older" },
       h("button", { class: "unfold", "aria-expanded": String(open), "data-key": "branches", onclick: () => fold("branches", drawReleases) }, icon("more"), `${count(old.length, "older branch", "older branches")}`),
       open && h("p", { class: "tally" }, "Left more than half a day ago, or over from issues that are live already"), open && short(old)))
@@ -980,6 +1007,9 @@ function drawNeeds() {
   const same = state.machines.flatMap(m => m.clashes || []).filter(c => c.sure.length).map(c => [c, ...c.who.map(id => byId.get(id))]).filter(([c, a, b]) => a && b && !known(c, a, b))
   const round = state.agents.map(circle).filter(c => c && c[0].n === Math.min(...c.map(a => a.n)))
   const stuck = state.agents.filter(a => a.flag === "blocked"), bad = state.releases.filter(r => r.phase === "failed")
+  // What comes and goes up here must not move what somebody reads or taps further down. Browsers see to that only now and then.
+  const main = document.querySelector("main"), top = main.getBoundingClientRect().top, own = document.documentElement.style
+  own.overflowAnchor = "none"
   put($("needs"),
     stuck.map(a => h("button", { "data-key": `needs ${a.n}`, onclick: () => jump(a.n) }, h("b", null, `A${a.n} is stuck`, from(a.project)), h("span", null, a.now || a.title))),
     round.map(c => h("button", { "data-key": `round ${c[0].n}`, onclick: () => jump(c[0].n) }, h("b", null, `${c.map(a => `A${a.n}`).join(" and ")} wait for each other`, from(c[0].project)), h("span", null, c.map(a => a.now).filter(Boolean).join(" · ")))),
@@ -987,8 +1017,11 @@ function drawNeeds() {
       h("b", null, `A${Math.min(a.n, b.n)} and A${Math.max(a.n, b.n)} change ${c.sure.length === 1 ? "the same file" : `the same ${c.sure.length} files`}`, from(a.project)), h("span", null, `Git cannot combine ${files(c.sure)}. ${hears(c, a, b)}`))),
     nudges().map(n => (([title, text]) => h("div", { class: `ask${opened.has(`nudge ${n.id}`) ? " whole" : ""}`, "data-key": `nudge ${n.id}` },
       h("button", { "data-key": `read ${n.id}`, "aria-expanded": String(opened.has(`nudge ${n.id}`)), onclick: () => fold(`nudge ${n.id}`, drawNeeds) }, h("b", null, title, from(n.project)), h("span", null, text)),
-      n.heard ? h("button", { class: "act", "data-key": `away ${n.id}`, "aria-label": "Put away", title: "Put away", onclick: () => away(n) }, icon("x")) : h("button", { class: "act", "data-key": `undo ${n.id}`, onclick: () => unnudge(n) }, "Undo")))(nudged(n))),
+      act(n)))(nudged(n))),
     bad.map(r => h("a", { href: `#${r.project}/releases` }, h("b", null, `v${r.version} failed its checks`, from(r.project)), h("span", null, r.note || "Open it for what went into it"))))
+  const moved = main.getBoundingClientRect().top - top
+  if (scrollY > 0 && moved) scrollBy({ top: moved, behavior: "instant" })
+  own.overflowAnchor = ""
 }
 
 function draw() {

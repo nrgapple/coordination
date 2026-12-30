@@ -154,7 +154,7 @@ async fn unshare(State(app): Shared, headers: HeaderMap, Query(q): Query<HashMap
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 
-/// Asks about work that is left alone, or puts away what was heard ("seen"). Only the page itself can, as with links.
+/// Asks why these branches are left alone, or with "working" for an update on those and all the others, or puts away what was heard ("seen"). Only the page itself can, as with links.
 async fn nudge(State(app): Shared, headers: HeaderMap, Json(body): Json<Value>) -> Result<Response, Down> {
     if !signed_in(&app, &headers).await? {
         return Ok(StatusCode::UNAUTHORIZED.into_response());
@@ -164,7 +164,7 @@ async fn nudge(State(app): Shared, headers: HeaderMap, Json(body): Json<Value>) 
         return Ok(StatusCode::NO_CONTENT.into_response());
     }
     let older = body["older"].as_i64().unwrap_or(0).clamp(0, 999) as i32;
-    Ok(match app.store.nudge(body["project"].as_str().unwrap_or(""), &body["branches"], older).await? {
+    Ok(match app.store.nudge(body["project"].as_str().unwrap_or(""), &body["branches"], &body["working"], older).await? {
         Some(id) => Json(json!({"id": id})).into_response(),
         None => StatusCode::NOT_FOUND.into_response(),
     })

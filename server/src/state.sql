@@ -26,7 +26,7 @@ select jsonb_build_object(
           'title', (select left(value::jsonb ->> (b -> 'issues' ->> 0), 200) from meta where key = 'titles:' || p.key))) as b
       from machines m cross join lateral jsonb_each(m.branches) p cross join lateral jsonb_array_elements(p.value) b left join agents a on a.id = b ->> 'who'
       order by p.key, b ->> 'name', a.n is null, (b ->> 'ahead')::int desc) x), '[]'),
-  'nudges', coalesce((select jsonb_agg(jsonb_strip_nulls(jsonb_build_object('id', id, 'project', project, 'about', about, 'older', older, 'made', extract(epoch from made)::bigint, 'agent', agent,
+  'nudges', coalesce((select jsonb_agg(jsonb_strip_nulls(jsonb_build_object('id', id, 'project', project, 'general', nullif(general, false), 'about', about, 'older', older, 'made', extract(epoch from made)::bigint, 'agent', agent,
       'heard', extract(epoch from heard)::bigint, 'answer', answer, 'answered', extract(epoch from answered)::bigint)) order by id) from nudges where gone is null and made > now() - interval '3 days'), '[]'),
   'shares', coalesce((select jsonb_agg(jsonb_build_object('project', project, 'until', extract(epoch from expires)::bigint) order by expires) from passes where kind = 'share' and expires > now()), '[]'),
   'releases', coalesce((select jsonb_agg(jsonb_strip_nulls(jsonb_build_object('project', project, 'version', version, 'phase', phase,

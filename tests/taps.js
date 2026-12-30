@@ -110,13 +110,16 @@ setTimeout(() => (async () => {
     location.hash = "all"; await wait(40); out.acrossAll = all(".across > .group").length; out.lines.push(lines())
     location.hash = "orchard"; await wait(40); await go('[data-key="across"]'); out.back = !document.body.hasAttribute("data-across") && !!q("#agents").offsetParent
   }
-  // Asking why work is left alone: it can be taken back until it is heard, and what comes of it stands on top until it is put away.
+  // Asking why work is left alone, and how all of it stands: it can be taken back until it is heard, and what comes of it stands on top until it is put away.
   location.hash = "orchard/releases"; await wait(40)
   const banner = () => { const b = q("#needs .ask"), r = b?.getBoundingClientRect(); return b ? `${b.textContent.replace(/\s+/g, " ")} ${r.right <= innerWidth && r.left >= 0 && b.lastElementChild.getBoundingClientRect().right <= r.right}` : "none" }
   out.nudge = [banner()]; const tap = async x => { await go(x); await wait(30); out.nudge.push(banner()) }
-  await tap('[data-key="nudge"]'); out.offers = !!q('[data-key="nudge"]'); await tap('[data-key="undo 7"]'); await tap('[data-key="nudge"]')
-  Object.assign(FIXTURE.nudges[0], { agent: 5, heard: FIXTURE.now - 60 }); await tap('[data-key="undo 7"]'); out.late = q("#toast").textContent
-  FIXTURE.nudges[0].answer = "Both come with the next one. ".repeat(6); await look_up(); const low = q("#needs .ask").offsetHeight; await tap('[data-key="read 7"]'); out.unfolds = q("#needs .ask").offsetHeight > low || innerWidth > 1200
+  const here = () => all(".nudge").map(b => `${b.tagName === "DIV" ? b.dataset.sign : b.disabled ? "off" : "on"}: ${[...b.querySelectorAll("b, small, .act")].map(e => e.textContent || "×").join(", ")}`)
+  out.here = [here()]; await tap('[data-key="nudge all"]'); out.here.push(here()); await go('[data-key="undo 7 here"]'); out.hasty = !q('[data-key="undo 7 here"]')
+  await wait(650); await tap('[data-key="undo 7 here"]')
+  await tap('[data-key="nudge"]'); out.offers = !!q('[data-key="nudge"]'); await wait(650); await tap('[data-key="undo 7"]'); await tap('[data-key="nudge"]'); await wait(650)
+  Object.assign(FIXTURE.nudges[0], { agent: 5, heard: FIXTURE.now - 60 }); await tap('[data-key="undo 7"]'); out.late = q("#toast").textContent; out.here.push(here())
+  FIXTURE.nudges[0].answer = "Both come with the next one. ".repeat(6); await look_up(); out.here.push(here()); const low = q("#needs .ask").offsetHeight; await tap('[data-key="read 7"]'); out.unfolds = q("#needs .ask").offsetHeight > low || innerWidth > 1200
   await tap('[data-key="away 7"]'); out.nudged = NUDGED; location.hash = "orchard"; await wait(40)
   // Whoever has heard of a shared file needs no reader, only the sign stays.
   const clash = FIXTURE.machines[0].clashes[0], warn = () => (q("#needs .warn")?.textContent || "none") + " " + all(".clash").length

@@ -16,6 +16,18 @@ for (const where of ["#orchard", "#orchard/releases", "#all"]) {
     if (from < 50 || Math.abs(scrollY - from) > 1) out.push(`${where} went from ${from} to ${scrollY}`)
   }
 }
+// A nudge brings a notice on top and taking it back removes it. Neither moves what was tapped.
+location.hash = "#orchard/releases"; await new Promise(r => setTimeout(r, 50))
+for (const kind of ["nudge all", "nudge"]) {
+  const find = key => document.querySelector(`[data-key="${key}"]`), at = e => Math.round(e.getBoundingClientRect().top), b = find(kind)
+  b.scrollIntoView({ block: "center" }); await wait()
+  const from = at(b); b.click(); await wait(); await look_up(); await wait()
+  const box = find(kind.replace("nudge", "asked")), there = box && at(box)
+  if (!(Math.abs(there - from) < 2) || !document.querySelector("#needs .ask")) out.push(`${kind} went from ${from} to ${there}`)
+  await new Promise(r => setTimeout(r, 700)); find("undo 7 here").click(); await wait(); await look_up(); await wait()
+  const back = find(kind) && at(find(kind))
+  if (back === null || Math.abs(back - from) > 1) out.push(`${kind} came back at ${back}, not ${from}, page at ${scrollY} of ${document.documentElement.scrollHeight - innerHeight}`)
+}
 // The tree from left to right moves the page in both directions, and what is above it stays at the left.
 location.hash = "#orchard"; await new Promise(r => setTimeout(r, 50)); document.querySelector("#turn").click(); await wait()
 if (document.documentElement.scrollWidth > innerWidth) {

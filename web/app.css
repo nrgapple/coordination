@@ -109,11 +109,11 @@ h1 { flex: 1; min-width: 0; font-size: 1.25rem; line-height: 1.2; letter-spacing
 #needs .ask b { color: var(--lead) }
 #needs .ask button { border: none; background: none; font-size: inherit }
 #needs .ask button:first-child { flex: 1; min-width: 0; display: flex; gap: .15rem .7rem; padding: 0; text-align: left; line-height: 1.35 }
-#needs .ask .act { flex: none; display: grid; padding: .3rem .6rem; font-size: .78rem; font-weight: 600; background: #ffffff14 }
+#needs .ask .act { flex: none; display: grid; place-items: center; min-width: 2.5rem; min-height: 2rem; margin-block: -.2rem; padding: .3rem .6rem; font-size: .78rem; font-weight: 600; background: #ffffff14 }
 #needs .ask .act:has(.icon) { padding: .35rem; font-size: 1rem; background: none; color: var(--muted) }
 #needs .whole { flex-basis: 100%; align-items: flex-start; padding-block: .45rem }
 #needs .whole button:first-child { flex-wrap: wrap }
-#needs .whole span { flex-basis: 20rem; white-space: normal }
+#needs .whole span { flex-basis: 20rem; white-space: pre-line }
 
 /* The two halves of a project that has releases take turns: two words in one frame. On a phone in a row of their own, which stays. */
 #halves { display: none; padding: 2px; background: var(--side); border: 1px solid var(--line); border-radius: 9px }
@@ -388,8 +388,23 @@ progress::-moz-progress-bar { background: var(--tone) }
 .apart h2 { font-size: 1.02rem; letter-spacing: -.015em }
 .apart h2 + .tally { margin-top: -.55rem }
 .apart h3 { font-size: .9rem; font-weight: 600 }
-.apart .row { display: flex; align-items: center; justify-content: space-between; gap: .6rem; min-height: 2rem }
-.apart .row button { padding: .3rem .65rem; font-size: .8rem; font-weight: 600; color: var(--lead); border-color: color-mix(in srgb, var(--lead) 50%, var(--line)) }
+/* One place for the question and what becomes of it. */
+.nudge { display: flex; align-items: center; gap: .65rem; width: 100%; min-height: 3.4rem; margin: .3rem 0 .5rem; padding: .5rem .5rem .5rem .7rem; text-align: left; white-space: normal; border: 1px solid color-mix(in srgb, var(--lead) 45%, var(--line)); border-radius: 11px; background: var(--lead-tint) }
+.nudge > .icon { font-size: 1.3rem; color: var(--lead) }
+.nudge > span { flex: 1; min-width: 0; display: grid; gap: .05rem; line-height: 1.35 }
+.nudge b { font-size: .92rem; font-weight: 600; color: var(--ink) }
+.nudge small { font-size: .82rem; color: var(--muted) }
+button.nudge:hover { border-color: var(--lead) }
+button.nudge:active { background: color-mix(in srgb, var(--lead) 32%, var(--panel)) }
+div.nudge { background: none }
+.nudge[data-sign=reply] { align-items: flex-start }
+.nudge[data-sign=reply] small { color: var(--ink); white-space: pre-line }
+.nudge .act { flex: none; display: grid; place-items: center; min-width: 3.9rem; min-height: 2.4rem; padding: 0 .7rem; font: inherit; font-size: .86rem; font-weight: 600; border-radius: 8px }
+.nudge i.act { color: var(--bg); background: var(--lead) }
+.nudge:disabled { background: none; border-color: var(--line); cursor: default }
+.nudge:disabled :is(b, .icon) { color: var(--muted) }
+.nudge:disabled .act { display: none }
+.nudge .act:has(.icon) { min-width: 2.75rem; padding: 0; font-size: 1.1rem; color: var(--muted); background: none; border-color: transparent }
 .branches { display: grid; gap: .9rem }
 .branches li { display: grid; grid-template-columns: 1.6rem minmax(0, 1fr) auto; align-items: center; column-gap: .6rem; row-gap: .15rem }
 .branches .sort { width: 1.6rem; height: 1.6rem; grid-row: 1 / span 2 }
@@ -403,7 +418,6 @@ progress::-moz-progress-bar { background: var(--tone) }
 .much rect { fill: var(--orange) }
 .older .unfold { font-size: .9rem; font-weight: 600; color: var(--ink) }
 .left .tally, .older .tally { padding-bottom: .45rem }
-.left .tally b { color: var(--lead); font-weight: 600 }
 .apart .tally { overflow-wrap: anywhere }
 .apart .items .what { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden }
 .older { border-top: 1px solid var(--line); margin-bottom: -.5rem }

@@ -110,6 +110,7 @@ create table if not exists nudges (
   answered timestamptz,
   gone     timestamptz                                  -- when the owner put it away
 );
+alter table nudges add column if not exists general boolean not null default false;    -- about everything that is not released yet, not only what is left alone
 
 -- Everything that ever changed on the board, by itself through the triggers below. Nothing is taken out of it:
 -- what is removed from the board stays here with what it was, when, and by whom.

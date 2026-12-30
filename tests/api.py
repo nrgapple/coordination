@@ -382,15 +382,25 @@ try:
     is_('The owner asks' in tool('now', agent='boss', text='Still looking')[0], False)
     second = ask()[2]['id']
     said = tool('board', agent='boss')[0]     # whatever it calls
-    assert 'The owner asks why this is left alone' in said and '\n- well (3 commits)\n- #70 Seventy (feat/lamps-70, 4 commits)\nBesides there are 4 older branches.' in said, said
+    assert 'The owner asks about work that is left alone' in said and 'why is it left alone, will it be done, and when' in said and '\n- well (3 commits)\n- #70 Seventy (feat/lamps-70, 4 commits)\nBesides there are 4 older branches.' in said, said
     is_([undo(second), state()['nudges'][0]['agent'], 'answer' in state()['nudges'][0]], [409, 1, False])
     is_('The owner asks' in tool('now', agent='boss', text='Asking around', detail='The well is a copy. The lamps come with v12.')[0], False)
     is_(state()['nudges'][0]['answer'], 'The well is a copy. The lamps come with v12.')
     tool('now', agent='boss', text='On with v11', detail='Something else')
     is_(state()['nudges'][0]['answer'], 'The well is a copy. The lamps come with v12.')
     is_([e['text'] for e in log(thing='A1') if 'owner' in e['text'] or e['who'] == 'owner'][:5], ['Answers the owner: “The well is a copy. The lamps come with v12.”', "Has heard the owner's question",
-        'Asks why this is left alone: well (3 commits), #70 Seventy (feat/lamps-70, 4 commits)', 'Took the question back', 'Asks why this is left alone: well (3 commits), #70 Seventy (feat/lamps-70, 4 commits)'])
+        'Asks why this is left alone, if it will be done and when: well (3 commits), #70 Seventy (feat/lamps-70, 4 commits)', 'Took the question back', 'Asks why this is left alone, if it will be done and when: well (3 commits), #70 Seventy (feat/lamps-70, 4 commits)'])
     is_([http('/api/nudge', dict(seen=second), Cookie=cookie, **J)[0], state()['nudges']], [204, []])
+    # How all of it stands: with who is on what, which branches nobody is on, and also when there are only older ones.
+    general = lambda names, working, older=0, project='orchard': http('/api/nudge', dict(project=project, branches=names, working=working, older=older), Cookie=cookie, **J)
+    is_([general([], [])[0], general([], [], 3, 'nowhere')[0], general([], [], 3)[0], [(n['general'], n['about'], n['older']) for n in state()['nudges']]], [404, 404, 200, [(True, [], 3)]])
+    is_(general(['well'], ['feat/lamps-70'], 1)[0], 200)
+    is_([(n['general'], [b['name'] for b in n['about']]) for n in state()['nudges']], [(True, ['feat/lamps-70', 'well'])])     # the newest takes the place of the one before
+    said = tool('now', agent='boss', text='On with v12')[0]
+    n = next(b['agent'] for b in state()['branches'] if b['name'] == 'feat/lamps-70')
+    assert f'The owner wants an update on the work that is not released yet:\n- #70 Seventy (feat/lamps-70, 4 commits), A{n} is on it\n- well (3 commits), left alone\nBesides there is 1 older branch.' in said, said
+    tool('now', agent='boss', text='On with v12', detail='The lamps are nearly done.')
+    is_([state()['nudges'][0]['answer'], next(e['text'] for e in log(thing='A1') if e['who'] == 'owner')], ['The lamps are nearly done.', f'Asks what is coming and when, of what is not released yet: #70 Seventy (feat/lamps-70, 4 commits), A{n} is on it, well (3 commits)'])
     ask()     # and one that waits while a guest looks
 
     # An icon shows what kind of agent somebody is for now: by its title, what it says and its files, or the nearest one of the library.
