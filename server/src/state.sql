@@ -17,7 +17,7 @@ select jsonb_build_object(
       'issues', to_jsonb(issues), 'began', extract(epoch from began)::bigint, 'started', extract(epoch from started)::bigint,
       'changed', extract(epoch from changed)::bigint, 'said', extract(epoch from said)::bigint,
       'closed', extract(epoch from closed)::bigint, 'how', how,
-      'steps', steps, 'memory', round(memory::numeric, 2), 'opener', opener)) order by n) from shown s), '[]'),
+      'steps', steps, 'memory', round(memory::numeric, 2), 'opener', opener, 'did', did)) order by n) from shown s), '[]'),
   'shares', coalesce((select jsonb_agg(jsonb_build_object('project', project, 'until', extract(epoch from expires)::bigint) order by expires) from passes where kind = 'share' and expires > now()), '[]'),
   'releases', coalesce((select jsonb_agg(jsonb_strip_nulls(jsonb_build_object('project', project, 'version', version, 'phase', phase,
       'since', extract(epoch from since)::bigint, 'note', note, 'sha', left(sha, 10), 'live_at', extract(epoch from live_at)::bigint, 'checks', checks, 'tested', tested, 'passed', passed,

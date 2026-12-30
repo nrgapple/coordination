@@ -53,6 +53,13 @@ def evening():
         if not a['native']:
             a['memory'] = (k*31 % 90)/100
     byn = {a['n']: a for a in agents}
+    # What kind of agent each is, as kinds.rs finds it.
+    for icon, name, tone, does, who in [('rocket-launch', 'Releases', 'ship', 'checking', [5, 20]), ('map-trifold', 'Places and maps', 'look', 'building and checking', [3, 70]), ('person-simple-run', 'Movement', 'motion', 'reading', [4]),
+                                        ('eye', 'Fresh eyes', 'study', 'looking at pictures', [12, 160, 161, 163]), ('book-open-text', 'Reading up', 'study', 'searching the web', [13, 10]), ('microphone-stage', 'Voices and sound', 'talk', 'building', [1, 21]),
+                                        ('tree', 'Tree', 'talk', '', [2]), ('layout', 'Pages and screens', 'build', 'building', [8, 41]), ('film-strip', 'Motion from film', 'motion', 'checking', [30]), ('sun', 'Light', 'look', 'building', [31]),
+                                        ('newspaper', 'News', 'talk', 'building', [40]), ('basket', 'Basket', 'talk', '', [50, 162]), ('chat-circle-dots', '', 'talk', '', [164])]:
+        for n in who:
+            byn[n]['kind'] = dict(icon=icon, name=name, tone=tone, does=does)
     byn[2]['steps'] = dict(to=t//600 - 5, of=[12, 48, 40, 66, 21, 9])     # says it works, but does nothing
     byn[5]['memory'] = .93
     byn[2]['opener'] = 'an older chat'
@@ -79,6 +86,12 @@ def guest(state, key):
                 agents=[{**a, 'id': names[a['id']], 'parent': names.get(a.get('parent')), **({'opener': 'another'} if a.get('opener') else {})} for a in ours],
                 machines=[{**{k: v for k, v in m.items() if k != 'env'}, 'clashes': [{**c, 'who': [names[w] for w in c['who']]} for c in m.get('clashes', []) if all(w in names for w in c['who'])]} for m in state['machines']],
                 releases=[r for r in state['releases'] if r['project'] == key])
+
+
+def pictures(state):
+    names = {a['kind']['icon'] for a in state['agents'] if a.get('kind')}
+    lines = (line.split('|', 2) for line in (WEB.parent/'server/src/icons.txt').read_text().splitlines()[1:])
+    return {name: f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">{inside}</svg>' for name, _, inside in lines if name in names}
 
 
 def log():
@@ -110,7 +123,8 @@ def main():
     body = rest[rest.index('</head>'):].replace('{{home}}', '<a href="#all">Infra</a>').replace('/icon.svg?v={{v}}', 'data:image/svg+xml,' + (WEB/'icon.svg').read_text().replace('"', "'").replace('#', '%23'))
     stub = f'''const FIXTURE = {json.dumps(state).replace("</", "<\\/")}
 const LOG = {json.dumps(log())}
-fetch = async (url, how) => url.includes("/api/share") ? new Response(how.method === "DELETE" ? (FIXTURE.shares = [], null) : (FIXTURE.shares.push({{project: JSON.parse(how.body).project, until: FIXTURE.now + 86400}}), '{{"path": "/s/0123456789abcdef0123456789abcdef01234567"}}'), {{status: how.method === "DELETE" ? 204 : 200}}) : {json.dumps(slow)} && ({json.dumps(slow)} === "all" || url.includes("/api/log")) ? new Promise(() => {{}}) : new Response(JSON.stringify(url.includes("/api/log") ? LOG : FIXTURE), {{headers: {{etag: "x"}}}})
+const PICTURES = {json.dumps(pictures(state)).replace('</', '<' + chr(92) + '/')}
+fetch = async (url, how) => url.startsWith("/i/") ? new Response(PICTURES[url.slice(3)]) : url.includes("/api/share") ? new Response(how.method === "DELETE" ? (FIXTURE.shares = [], null) : (FIXTURE.shares.push({{project: JSON.parse(how.body).project, until: FIXTURE.now + 86400}}), '{{"path": "/s/0123456789abcdef0123456789abcdef01234567"}}'), {{status: how.method === "DELETE" ? 204 : 200}}) : {json.dumps(slow)} && ({json.dumps(slow)} === "all" || url.includes("/api/log")) ? new Promise(() => {{}}) : new Response(JSON.stringify(url.includes("/api/log") ? LOG : FIXTURE), {{headers: {{etag: "x"}}}})
 const CHOSEN = {json.dumps(chosen)}
 Object.defineProperty(window, "localStorage", {{value: {{getItem: k => CHOSEN[k] ?? null, setItem: (k, v) => {{ CHOSEN[k] = v }}}}}})
 history.replaceState = () => {{}}

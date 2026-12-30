@@ -78,9 +78,10 @@ setTimeout(() => (async () => {
     const box = x => q(x + " > .card").getBoundingClientRect()
     out.across = [document.body.hasAttribute("data-across"), box("#A3").left > box("#A5").right, box("#A12").left > box("#A3").right, !q("#releases").offsetParent, all(".hop").length, CHOSEN.across, inner().length].join(" "); out.lines.push(lines())
     const was = !!q("#A3 .more"); await go('[data-key="A3"]'); out.acrossUnfolds = !!q("#A3 .more") !== was; await go('[data-key="A3"]')
-    const wide = box("#A5").width; if (!q("#A3 .more")) await go('[data-key="A3"]')
+    const tall = box("#A5").height; if (!q("#A3 .more")) await go('[data-key="A3"]')
     await go('[data-key="view Title"]'); out.allFold = !q("#tree .more"); await go('[data-key="A3"]'); out.oneUnfolds = !!q("#A3 .more"); await go('[data-key="A3"]')
-    out.small = [box("#A5").width < wide * .8, !q("#A5 .now"), q("#A5 .meta").textContent, all("#tree .card").every(c => c.querySelector(".spot, .at")), CHOSEN.details].join(" "); out.lines.push(lines()); out.calm = !q("#tree .strip") && !!q("#A5 .ring")
+    out.small = [box("#A5").height < tall * .8, !q("#A5 .now"), q("#A5 .meta").textContent, all("#tree .card").every(c => c.querySelector(".spot, .at")), CHOSEN.details].join(" "); out.lines.push(lines()); out.calm = !q("#tree .strip") && !!q("#A5 .ring")
+    out.fills = Math.round(100 * Math.max(...all(".across .card").map(c => c.getBoundingClientRect().right)) / q("#tree").getBoundingClientRect().right)     // how much of the width the tree takes
     // The dashed lines go from one card to the other, and nothing on a small card covers its number.
     const ends = () => all("#wires .waits path[data-key^=waits]").every(p => { const [a, b] = [p.dataset.key.slice(6), state.agents.find(a => a.n === +p.dataset.key.slice(6)).waits].map(n => box("#A" + n)), at = q("#wires").getBoundingClientRect(), n = p.getTotalLength(), [s, e] = [p.getPointAtLength(0), p.getPointAtLength(n)]
       return [[s, a], [e, b]].every(([v, r]) => Math.min(Math.abs(at.left + v.x - r.left), Math.abs(at.left + v.x - r.right)) < 8 && at.top + v.y > r.top && at.top + v.y < r.bottom) })

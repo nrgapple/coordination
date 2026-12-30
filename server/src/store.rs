@@ -233,6 +233,11 @@ impl Store {
             }
             tx.execute("update agents set state = 'idle', changed = now() where machine = $1 and state = 'working' and id <> all($2)", &[&machine, &ids]).await?;
         }
+        for (id, did) in seen["did"].as_object().into_iter().flatten().take(400) {
+            let few = |v: &Value, most| v.as_object().into_iter().flatten().take(most).filter_map(|(k, n)| Some((line(&json!(k), 60)?, json!(n.as_u64()?.min(9999))))).collect::<serde_json::Map<_, _>>();
+            let did = json!({"files": few(&did["files"], 12), "acts": few(&did["acts"], 8)});
+            tx.execute("update agents set did = $3 where id = $1 and machine = $2 and did is distinct from $3", &[&id, &machine, &did]).await?;
+        }
         if let Some(work) = seen["work"].as_array() {
             let mut ids = vec![];
             for w in work.iter().take(100) {
@@ -482,7 +487,9 @@ impl Store {
     }
 
     pub async fn state(&self) -> Result<Value, Fault> {
-        Ok(self.db().await?.query_one(include_str!("state.sql"), &[]).await?.get(0))
+        let mut state = self.db().await?.query_one(include_str!("state.sql"), &[]).await?.get(0);
+        crate::kinds::add(&mut state);
+        Ok(state)
     }
 }
 

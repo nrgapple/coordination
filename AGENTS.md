@@ -25,3 +25,7 @@
 - `coord.py` reads T3's database read-only. Its history has gigabytes and no index by time: ask for one thread by its ordinal (`Work`), a search over all of it takes half a minute. T3 may change its tables with an update: then `projects()`, `threads()` and `Work` are the place, and `tests/watch.py` has the same tables in small.
 - The server has 1 GB of memory for everything. The service may take 96 MB, PostgreSQL is set up small. No further services for this.
 - Say what you are doing with the MCP tool `now`. This project is on its own board.
+- An icon says what kind of work an agent does for now (`kinds.rs`). `kinds.txt` says how to recognise it by title, words and files. A new kind is one line there. Whatever fits none gets the nearest of the library's icons by its tags. Colours are families of work, not states: those stay on the light at the corner. `coord.py` sends the names of the files (`Did`), the server never passes them on.
+- `icons.txt` is made by `server/icons.py` from the npm package `@phosphor-icons/core`. The page fetches only the pictures it shows, one by one (`/i/NAME`).
+- `preview.rs` draws the picture a messenger shows of a link. That of a shared link has the name of its project and the icons of its agents, that of the page itself has made-up ones. `PICTURES=FOLDER cargo test` puts samples there to look at.
+- In the tree from left to right the cards share the width of the page (`--deep` is how many stand beside each other), the lines take what is left, and `airy()` spreads a low tree down to the end of the page.

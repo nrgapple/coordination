@@ -18,7 +18,7 @@ On a wide screen the tree also opens from left to right over the whole page:
 
 ## Where things come from
 
-Most of it nobody has to report. `coord.py` reads T3's own database on each computer every 15 seconds: projects, threads, who started whom, model, working or not, how busy in the last three hours, how full its memory is, archived or deleted. It also looks into the checkouts of those at work: when two of them change the same file and git cannot combine it, the page warns and both agents are told. For a project that is published with a release script it can also read what git, the checks and the publisher leave behind. It only reads.
+Most of it nobody has to report. `coord.py` reads T3's own database on each computer every 15 seconds: projects, threads, who started whom, model, working or not, how busy in the last three hours, how full its memory is, archived or deleted. It also looks into the checkouts of those at work: when two of them change the same file and git cannot combine it, the page warns and both agents are told. The names of the files an agent had to do with lately, its title and what it says decide its icon. For a project that is published with a release script it can also read what git, the checks and the publisher leave behind. It only reads.
 
 **Nothing is installed to run in the background.** T3 starts `coord.py mcp` for each agent. The first one on a computer also starts the report, a process of its own that is tied to it. It goes on as long as an agent is open or at work, says how the last turn ended, and ends. When T3 itself is gone it ends within 15 minutes. With no agent at work nothing runs. The only trace is the entry `coordination` in T3's MCP settings.
 
@@ -64,4 +64,5 @@ deploy/release                # tests, then installs what is on main and pushed
 
 `deploy/release` works only from a clean `main` that is the same on GitHub, and goes back to the program before if the new one does not answer.
 
+Icons: [Phosphor](https://phosphoricons.com), MIT. The font in link pictures: [Inter](https://rsms.me/inter/), SIL Open Font License (`server/fonts/LICENSE`).
 The marks of Claude and OpenAI are from [Simple Icons](https://simpleicons.org) and belong to Anthropic and OpenAI.

@@ -1,0 +1,41 @@
+# What an agent is, for now: icon | its name | family | words of its title and of what it says | words in the names of its files
+# The icon is any of Phosphor's (phosphoricons.com). A family shares a colour. Above the empty line stands what somebody was sent
+# for, by how the title begins (~ is anywhere in its first five words), below it the subject. When nothing here fits, kinds.rs
+# looks for an icon by Phosphor's own words for it.
+eye | Fresh eyes | study | ~fresh eyes, ~fresh look, ~blind, ~judge, ~review, ~critic, compare, look at, second look, last look, re-check, rank |
+book-open-text | Reading up | study | read, look up, ~research, ~reference |
+magnifying-glass | Looking for something | study | find, search, list, collect, where |
+check-circle | Checking | ship | check, verify, test, ~cold test, try, confirm, ~audit |
+ear | Listening | study | ~listen, ~listener |
+
+person-simple-run | Movement | motion | movement, motion, animation, dive, lunge, slide, throw, walk, running, gait, gesture, clip, choreography, runner, footwork, swing, dodge | anim, clips, motions, calm, persona, studio, stage, jerk, hands, drills
+film-strip | Motion from film | motion | motion capture, mocap, captured, from film, from video, filmed, recordings | mocap, capture, solve, film
+hand-fist | Fights | motion | fight, brawl, punch, melee, rivalry, rival, combat | melee, rivalry, moves, brawl
+bone | Bodies and joints | motion | joint, rig, skeleton, body, bodies, anatomy, muscle, skin, collarbone, ankle, elbow, wrist, neck, player model, human | joints, helpers, ankles, wrists, limits, hinges, neck, toes
+t-shirt | Clothes and gear | look | uniform, shirt, cloth, sleeve, clothes, jersey, gear, glove, helmet, trouser, cap, shoe | drape, uniform, livery, gear, grip, sleeves
+video-camera | Camera | look | camera, camera angle, shot, viewpoint, framing | camera, cameras, loupe, lobby, sightline, cam
+sun | Light | look | light, lighting, shadow, sunlight, brightness, exposure, atmosphere | light, occlusion, post, sun, env, shadow
+map-trifold | Places and maps | look | ballpark, park, stadium, map, level, terrain, landscape, scenery, city, venue, world, route, track | parks, field, kits, skyline, grove, stands, terrain, map, decks
+cube | 3D models | look | model, blender, mesh, sculpt, 3d, unreal, texture | bake, mesh, blend, export, model
+paint-brush | Drawing and design | look | draw, design, logo, illustration, art, storyboard, icon, colour, color, picture, cover | logo, marks, art, sheet, covers, palette
+layout | Pages and screens | build | page, website, landing, front end, frontend, menu, screen, layout, ui, hud, scoreboard, display, dashboard | index, style, app, hud, menu, page, css, html, board, strip
+device-mobile | Phone apps | build | ios, iphone, android, app store, testflight, widget, swift | contentview, appdelegate, xcodeproj, swift
+tree-structure | Coordination | ship | agent coordination, coordinate, coordination, agents, orchestrate, delegate, workflow | coord, flow, agents
+rocket-launch | Releases | ship | release, ship, publish, deploy, launch, live game, version, goes live, go live, rollout | ship, gate, release, delivery, deploy, version, stamp
+globe-hemisphere-west | Networks and domains | build | dns, domain, network, proxy, certificate, http, url | caddy, dns, nginx
+hard-drives | Servers and computers | build | server, infrastructure, droplet, worker, computer, transfer, drive, runner, queue, install, setup, set up, environment, cuda, resource, cleanup, update codex | infra, docker, service, worker, bus, heavy
+database | Data | build | database, sql, postgres, schema, dataset, data, records | schema, store, sql, migrations, db
+plugs-connected | Connections | build | connect, api, mcp, integration, hook, plugin, extension, webhook | api, mcp, hooks, plugin
+gauge | Speed | build | performance, frame rate, fps, slow, faster, memory, speed, load time | perf, pockets, bench, frames
+bug | Repairs | build | bug, fix, crash, broken, error, stuck, not responding, repair |
+shield-check | Security | build | security, secure, permission, auth, sign-in, login, secret | auth, account, security
+game-controller | Game rules | build | game, gameplay, play, rules, simulation, simulated, scoring, controls, level, fielding, race, players | game, rules, sim, look, reach, carry, ground, rubber, ball, bases
+chart-line-up | Numbers | talk | analytics, insights, statistics, metrics, stats, growth, measure, numbers | analytics, campaign-readings, stats, metrics
+megaphone | Campaigns | talk | campaign, marketing, social, instagram, tiktok, post, ads, promotion, announcement | campaign, post_ledger, shorts, posts
+film-slate | Video | talk | video, reel, trailer, short, comedy, skit, movie, episode, cast, scene, infomercial, parody | reel, shorts, episode, cut, edit
+microphone-stage | Voices and sound | talk | voice, announcer, booth, sound, audio, music, broadcast, song, radio, commentary | booth, sound, voices, audio, music
+newspaper | News | talk | news, headline, article, coverage, press, front page | headlines, editor, desk, paper, archive
+pen-nib | Writing | talk | write, writing, copy, script, joke, story, essay, blog, guide, text, translate | taste, guide, script, copy
+scales | Rights and licences | study | licence, license, legal, terms, rights, policy, rules for ai | license, terms
+heartbeat | Health | talk | health, doctor, medical, appointment, clinic |
+calendar-check | Watching the clock | ship | schedule, every day, daily, weekly, watch to, launch watch, a.m., p.m., reminder, calendar |

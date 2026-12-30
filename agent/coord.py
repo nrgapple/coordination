@@ -282,6 +282,41 @@ class Work:
         return round(min(1, used/(full or self.full.get(size, size))), 2)
 
 
+class Did:
+    """What agents did lately: the names of the files they had to do with, and whether they built, checked, read, looked at
+    pictures, searched the web or sent others. From that the board tells what kind of agent it is."""
+    LAST = """select type, json_extract(payload_json, '$.fileName'), json_extract(payload_json, '$.input') from orchestration_v2_projection_turn_items
+              where thread_id = ? and type in ('command_execution', 'file_change', 'dynamic_tool', 'web_search') order by ordinal desc limit 150"""
+    FILE = re.compile(r'([\w-]+)\.(?:tsx?|m?jsx?|rs|py|css|html|sql|swift|sh|toml|glb|blend|kt|cs|cpp|h|go|rb)\b')
+    ACTS = [('build', r"write_text|cat >|<<'?E|sed -i|apply_patch|new_string"), ('check', r'test|check|gate|cargo|npm run|curl|build'), ('send', r'subagent|delegate|"prompt"')]
+
+    def __init__(self):
+        self.at, self.found = 0, {}
+
+    def look(self, threads):
+        if time.time() - self.at >= CLASH/2:
+            self.at, self.found = time.time(), {}
+            with database() as db:
+                for t in threads:
+                    if t['state'] == 'working' or not t.get('closed') and t['changed'] > time.time() - 3 * 3600:
+                        self.found[t['id']] = self.of(db.execute(self.LAST, (t['id'],)))
+        return {id: did for id, did in self.found.items() if did}
+
+    def of(self, items):
+        files, acts = {}, {}
+        for type, name, text in items:
+            text = f'{name or ""} {str(text or "")[:4000]}'
+            for file in set(self.FILE.findall(text)):
+                files[file] = files.get(file, 0) + 1
+            act = 'web' if type == 'web_search' else 'build' if type == 'file_change' else \
+                'look' if type == 'dynamic_tool' and re.search(r'\.(png|jpe?g|mp4)\b', text[:400]) else next((act for act, how in self.ACTS if re.search(how, text)), 'read')
+            acts[act] = acts.get(act, 0) + 1
+        most = sorted(files, key=files.get, reverse=True)[:12]
+        # In tenths, or every step would be news.
+        tenths = lambda n: {k: round(10 * v/sum(n.values())) for k, v in n.items() if 20 * v >= sum(n.values())}
+        return acts and dict(files=tenths({f: files[f] for f in most}), acts=tenths(acts))
+
+
 def named(text):
     """The issues that a commit's first line names."""
     return [int(n) for n in re.findall(r'(?<![\w/])#([1-9]\d*)\b', text)]
@@ -521,7 +556,7 @@ def watch(once=False):
     releases, told = publishers(), {}
     last, sent, quiet, busy = None, 0, None, False
     env, work = (T3/'environment-id').read_text().strip(), Work()
-    clashes = Clashes()
+    clashes, did = Clashes(), Did()
     while True:
         try:
             known = projects()
@@ -529,6 +564,7 @@ def watch(once=False):
             work.add(seen['threads'])
             seen['clashes'] = clashes.look(known, seen['threads'])
             seen['work'] = clashes.work
+            seen['did'] = did.look(seen['threads'])
             busy = any(t['state'] == 'working' for t in seen['threads'])
             if releases:
                 seen['releases'] = {key: r.look() for key, r in releases.items()}

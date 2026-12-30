@@ -107,6 +107,7 @@ thread('away', 'p1', 'Put away', ago=200000, archived=iso(30))
 # Steps: two now, one twenty minutes ago, one too long ago, and one message, which is no step. Its memory was last summed up at 400 tokens.
 for n in range(12):     # its commands name its checkout, T3 itself knows the other's
     t3.execute('insert into orchestration_v2_projection_turn_items values (?, ?, ?, ?, ?)', ('boss', -n, 'command_execution', iso(30000), json.dumps(dict(input=f'cd {HOME}/trees/boss && ls'))))
+t3.execute('insert into orchestration_v2_projection_turn_items values (?, ?, ?, ?, ?)', ('boss', -20, 'command_execution', iso(30000), json.dumps(dict(input='python3 tests/gate.py'))))
 for ordinal, type, ago in [(1, 'user_message', 20000), (2, 'reasoning', 20000), (3, 'compaction', 19000), (4, 'command_execution', 1200), (5, 'notification', 0), (6, 'reasoning', 0)]:
     t3.execute('insert into orchestration_v2_projection_turn_items values (?, ?, ?, ?, ?)', ('boss', ordinal, type, iso(ago), json.dumps(dict(senderThreadId='elder', beforeTokenCount=400) if ordinal in (1, 3) else {})))
 for id, used, ago in [('boss', 100, 9), ('film', 300, 9), ('boss', None, 1)]:
@@ -157,6 +158,8 @@ try:
         gone=('orchard', 'idle', None, None, 'deleted'), away=('orchard', 'idle', None, 'Put away', 'archived')))
     boss, film = ({k: t.get(k) for k in ('steps', 'memory', 'opener')} for id in ('boss', 'film') for t in first['threads'] if t['id'] == id)
     is_(boss, dict(steps=dict(to=now, of=[1, 0, 1]), memory=.25, opener='elder'))
+    # What its last commands had to do with, in tenths. The board makes an icon of it.
+    is_(first['did'], dict(boss=dict(files=dict(gate=10), acts=dict(read=9, check=1))))
     is_(film['memory'], .75)     # it has never been full itself. What the others were counts
     is_(first['clashes'], [])     # only one of them is at work
     is_(first['projects'], dict(orchard=dict(key='orchard', name='The Orchard', repo='example/Orchard', icon=None), **{'soup-bread': dict(key='soup-bread', name='Soup & bread', repo=None, icon='🍲')}))

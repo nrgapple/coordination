@@ -2,8 +2,10 @@
 //! Two listeners on loopback. `PUBLIC` is what the web server passes on.
 //! `GATE` is reached only through a sign-in proxy (OAuth2 Proxy), which vouches for the owner.
 mod guest;
+mod kinds;
 mod log;
 mod mcp;
+mod preview;
 mod store;
 
 use axum::{
@@ -70,7 +72,7 @@ async fn page(State(app): Shared, headers: HeaderMap) -> Result<Response, Down> 
         // Whoever draws the preview of a link in a message would see only the way to the sign-in.
         let agent = headers.get(header::USER_AGENT).and_then(|a| a.to_str().ok()).unwrap_or("").to_lowercase();
         if ["facebookexternalhit", "bot", "whatsapp", "preview"].iter().any(|w| agent.contains(w)) {
-            return Ok(Html(format!("<!doctype html><meta charset=utf-8><title>Coordination</title>{}", preview(&app.site, "Coordination", WHAT))).into_response());
+            return Ok(Html(format!("<!doctype html><meta charset=utf-8><title>Coordination</title>{}", head(&format!("{}/preview.png?v=2", app.site), "Coordination", WHAT))).into_response());
         }
         return Ok(Redirect::to(&app.gate).into_response());
     }
@@ -156,8 +158,19 @@ async fn guest_page(State(app): Shared, Path(token): Path<String>) -> Result<Res
     let Some((project, _)) = app.store.shared(&token).await? else {
         return Ok((StatusCode::GONE, [(header::CACHE_CONTROL, "no-store")], Html(ENDED)).into_response());
     };
-    let head = preview(&app.site, project["name"].as_str().unwrap_or("Coordination"), &format!("{WHAT} This link works for one day."));
+    let head = head(&format!("{}/s/{token}/preview.png", app.site), project["name"].as_str().unwrap_or("Coordination"), &format!("{WHAT} This link works for one day."));
     Ok(([(header::CACHE_CONTROL, "no-store")], Html(app.guest.replace("{{preview}}", &head))).into_response())
+}
+
+/// What a messenger shows of the link: this project's name and the icons of its agents.
+async fn guest_preview(State(app): Shared, Path(token): Path<String>) -> Result<Response, Down> {
+    let Some((project, _)) = app.store.shared(&token).await? else {
+        return Ok(StatusCode::GONE.into_response());
+    };
+    let who = preview::who(&app.store.state().await?, &project["key"]);
+    let name = project["name"].as_str().unwrap_or("").to_string();
+    let png = tokio::task::spawn_blocking(move || preview::png(&name, &who)).await.ok().flatten();
+    Ok(png.map(|p| ([(header::CONTENT_TYPE, "image/png"), (header::CACHE_CONTROL, "private, max-age=300")], p)).ok_or(StatusCode::NOT_FOUND).into_response())
 }
 
 async fn guest_state(State(app): Shared, Path(token): Path<String>, headers: HeaderMap) -> Result<Response, Down> {
@@ -229,15 +242,13 @@ fn asset(kind: &'static str, body: impl IntoResponse) -> impl IntoResponse {
 
 const WHAT: &str = "Who is working on what, and what ships next.";
 /// What messengers show of a link. A project's name comes from T3, so it is made harmless here.
-fn preview(site: &str, title: &str, text: &str) -> String {
+fn head(picture: &str, title: &str, text: &str) -> String {
     let safe = |s: &str| s.replace('&', "&amp;").replace('<', "&lt;").replace('"', "&quot;");
     let of = |key: &str, value: &str| format!("<meta property=\"og:{key}\" content=\"{}\">", safe(value));
-    let picture = format!("{site}/preview.png?v={}", PREVIEW.len());
-    [of("type", "website"), of("site_name", "Coordination"), of("title", title), of("description", text), of("image", &picture), of("image:width", "1200"), of("image:height", "630"),
+    [of("type", "website"), of("site_name", "Coordination"), of("title", title), of("description", text), of("image", picture), of("image:width", "1200"), of("image:height", "630"),
         "<meta name=\"twitter:card\" content=\"summary_large_image\"><link rel=\"apple-touch-icon\" href=\"/icon.png\">".into()].concat()
 }
 
-const PREVIEW: &[u8] = include_bytes!("../../web/preview.png");     // web/preview.svg as Chrome draws it
 const HTML: &str = include_str!("../../web/index.html");
 const ENDED: &str = "<!doctype html><html lang=en><meta charset=utf-8><title>This link has ended</title><meta name=viewport content='width=device-width'><meta name=color-scheme content=dark><link rel=stylesheet href=/app.css><body class=ended><h1>This link has ended</h1><p>Links work for one day. Ask whoever sent it for a new one.</p></html>";
 const CSS: &str = include_str!("../../web/app.css");
@@ -272,7 +283,7 @@ async fn main() -> Result<(), Fault> {
         site: site.clone(),
         gate: var("GATE_URL", "http://127.0.0.1:8800/coordination/enter"),
         guest: guest.replace("{{v}}", stamp).replace("<body>", "<body data-guest>"),
-        page: HTML.replace("{{v}}", stamp).replace("{{preview}}", &preview(&site, "Coordination", WHAT)).replace("{{home}}", &if home.is_empty() { String::new() } else { format!("<a href=\"{home}\">Infra</a>") }),
+        page: HTML.replace("{{v}}", stamp).replace("{{preview}}", &head(&format!("{site}/preview.png?v=2"), "Coordination", WHAT)).replace("{{home}}", &if home.is_empty() { String::new() } else { format!("<a href=\"{home}\">Infra</a>") }),
     });
     let public = Router::new()
         .route("/", get(page))
@@ -282,6 +293,7 @@ async fn main() -> Result<(), Fault> {
         .route("/api/log", get(history))
         .route("/api/share", post(share).delete(unshare))
         .route("/s/{token}", get(guest_page))
+        .route("/s/{token}/preview.png", get(guest_preview))
         .route("/s/{token}/api/state", get(guest_state))
         .route("/s/{token}/api/log", get(guest_log))
         .route("/api/watch", post(watch))
@@ -289,8 +301,9 @@ async fn main() -> Result<(), Fault> {
         .route("/app.css", get(|| async { asset("text/css", CSS) }))
         .route("/app.js", get(|| async { asset("text/javascript", JS) }))
         .route("/icon.svg", get(|| async { asset("image/svg+xml", ICON) }))
+        .route("/i/{name}", get(|Path(name): Path<String>| async move { kinds::picture(&name).map(|p| asset("image/svg+xml", p)).ok_or(StatusCode::NOT_FOUND) }))
         .route("/icon.png", get(|| async { asset("image/png", include_bytes!("../../web/icon.png").as_slice()) }))
-        .route("/preview.png", get(|| async { asset("image/png", PREVIEW) }))
+        .route("/preview.png", get(|| async { asset("image/png", preview::ALL.as_slice()) }))
         .route("/healthz", get(|State(app): Shared| async move { app.store.ping().await.map(|_| "ok").map_err(Down) }))
         .layer(DefaultBodyLimit::max(512 * 1024))
         .with_state(app.clone());

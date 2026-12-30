@@ -83,6 +83,8 @@ alter table passes add column if not exists project text;
 -- What git says an agent works on: issues its own commits name, those not in main yet and all of the last two days.
 alter table agents add column if not exists hands int[] not null default '{}';
 alter table agents add column if not exists made int[] not null default '{}';
+-- What it did lately: {files: {name: tenths}, acts: {build, check, read, look, web, send}}, for kinds.rs.
+alter table agents add column if not exists did jsonb;
 -- Nobody planned it for this release. An agent works on it, so it may come in this one or in a later one.
 alter table items add column if not exists found boolean not null default false;
 -- The project a computer's job queue works for. Whoever was given a link to another one does not see the jobs.
@@ -136,7 +138,7 @@ begin
     before, after);
   return null;
 end $$;
-create or replace trigger noted after insert or update or delete on agents for each row execute function noted('agent', '{changed,said,native,short,steps,memory,opener,hands,made}');
+create or replace trigger noted after insert or update or delete on agents for each row execute function noted('agent', '{changed,said,native,short,steps,memory,opener,hands,made,did}');
 create or replace trigger noted after insert or update or delete on releases for each row execute function noted('release', '{since,live_at}');
 create or replace trigger noted after insert or update or delete on items for each row execute function noted('item', '{id,added,found}');
 create or replace trigger noted after insert or update or delete on projects for each row execute function noted('project', '{machine}');

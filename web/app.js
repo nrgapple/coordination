@@ -115,7 +115,7 @@ function outline() {
   put($("machines"), [1, 2, 3].map(() => h("li", null, h("b", null, bone(75)), h("span", null, bone(60)))))
   put($("filters"), bone(40))
   put($("wood"), h("ul", { class: flat ? "across" : "roots", "data-small": flat && !show.details }, h("li", null, card(), team)))
-  wires()
+  airy(); wires()
   put($("releases"), h("div", { class: "current" }, h("article", { class: "release" }, [40, 90, 75, 90, 60, 90].map(n => bone(n)))))
 }
 
@@ -256,12 +256,30 @@ function issues(a, most = 99) {
   return a.issues.slice(0, most).map((n, i) => [i ? " " : "", repo ? h("a", { href: `https://github.com/${repo}/issues/${n}`, target: "_blank", rel: "noopener" }, `#${n}`) : `#${n}`])
 }
 
-// The ring around the dot: how full its memory is. When it is full the agent sums it up and goes on with the summary.
+// What kind of agent it is for now: an icon in the colour of its family. The server finds it (kinds.rs), and has the pictures.
+const pictures = new Map()
+function picture(name) {
+  if (!pictures.has(name)) {
+    pictures.set(name, "")
+    fetch(`/i/${name}`).then(r => r.ok ? r.text() : "").then(t => {
+      pictures.set(name, [...new DOMParser().parseFromString(t, "image/svg+xml").querySelectorAll("path")].map(p => [p.getAttribute("d"), p.getAttribute("opacity")]))
+      clearTimeout(picture.next)
+      picture.next = setTimeout(draw, 30)
+    }).catch(() => pictures.delete(name))
+  }
+  return svg("svg", { viewBox: "0 0 256 256", "aria-hidden": "true", class: "pic" }, ...(pictures.get(name) || []).map(([d, opacity]) => svg("path", opacity ? { d, opacity } : { d })))
+}
+const says = a => [a.kind.name, a.kind.does && `lately ${a.kind.does}`].filter(Boolean).join(", ")
+// Its picture with the dot on the corner. Whoever has finished has the picture alone.
+const face = (a, s, silent) => h("span", { class: "face", "data-tone": a.kind?.tone, title: a.kind && says(a) }, a.kind && picture(a.kind.icon), ring(a), dot(a, s, silent))
+const sort = a => a.kind && h("span", { class: "sort", "data-tone": a.kind.tone, title: says(a) }, picture(a.kind.icon))
+
+// The frame around the picture: how full its memory is. When it is full the agent sums it up and goes on with the summary.
 const NEARLY = .85
 const memory = a => a.memory != null && `memory ${Math.round(a.memory * 100)}% full`
-const ring = a => a.memory != null && awake(a) && svg("svg", { viewBox: "0 0 20 20", "aria-hidden": "true", class: a.memory >= NEARLY ? "ring near" : "ring" },
-  svg("circle", { cx: 10, cy: 10, r: 9 }), svg("circle", { cx: 10, cy: 10, r: 9, pathLength: 100, "stroke-dasharray": `${Math.max(2, Math.round(a.memory * 100))} 200` }))
-const dot = (a, s, silent) => h("i", { class: "dot", ...(silent ? { "aria-hidden": "true" } : { role: "img", "aria-label": [STATE[s], memory(a)].filter(Boolean).join(", ") }) }, ring(a))
+const ring = a => a.memory != null && awake(a) && svg("svg", { viewBox: "0 0 34 34", "aria-hidden": "true", class: a.memory >= NEARLY ? "ring near" : "ring" },
+  svg("rect", { x: 1, y: 1, width: 32, height: 32, rx: 9, pathLength: 100, "stroke-dasharray": `${Math.max(2, Math.round(a.memory * 100))} 200` }))
+const dot = (a, s, silent) => h("i", { class: "dot", ...(silent ? { "aria-hidden": "true" } : { role: "img", "aria-label": [STATE[s], memory(a)].filter(Boolean).join(", ") }) })
 
 // How busy it was in the last three hours: a bar for every ten minutes, as high as the steps it took in them. While somebody at
 // work takes no steps, the ground under the bars turns orange.
@@ -285,6 +303,7 @@ function more(a) {
   const parent = byId.get(a.parent)
   return h("div", { class: "more" },
     a.detail && h("p", { class: "detail" }, a.detail),
+    a.kind?.name && h("p", { class: "facts" }, h("b", { "data-tone": a.kind.tone }, a.kind.name), ` for now${a.kind.does ? `, lately ${a.kind.does}` : ""}.`),
     a.steps && strip(a, true),
     a.memory != null && h("p", { class: "facts" }, `Its memory is ${Math.round(a.memory * 100)}% full. `, a.memory >= NEARLY && "When it is full, it goes on with a summary."),
     timeline(a.project || "", `A${a.n}`),
@@ -309,7 +328,7 @@ const how = a => a.how ? { deleted: "Deleted", archived: "Archived" }[a.how] : {
 const result = a => a.flag === "done" && a.now && a.now.replace(/^(all )?(done|finished)\s*[:.,;–-]+\s*(\S)/i, (all, x, y, first) => first.toUpperCase())
 const slim = (a, key) => h("div", { class: "card slim", "data-look": look(a) },
   h("button", { class: "head", "aria-expanded": "false", "data-key": key, title: a.title, onclick: () => fold(key, drawAgents) },
-    across() ? [spot(a.machine, STATE[look(a)]), maker(a.model)] : dot(a, look(a)), h("span", { class: "title" }, across() && !show.details && show.doing && result(a) && (a.short || result(a)) || a.title || "New thread"),
+    across() ? [sort(a), h("span", { class: "on" }, spot(a.machine, STATE[look(a)]), maker(a.model))] : [dot(a, look(a)), sort(a)], h("span", { class: "title" }, across() && !show.details && show.doing && result(a) && (a.short || result(a)) || a.title || "New thread"),
     how(a) && h("b", null, how(a)), since(ended(a), "", " ago"), result(a) && !(across() && !show.details) && h("span", { class: "result" }, result(a))),
   pill(key, () => link(a)))
 
@@ -319,9 +338,10 @@ const sign = a => (c => c && h("span", { class: "clash", role: "img", "aria-labe
 // doing keeps its title, in grey. That it works is said by the green dot alone: the room is for the computers and the model.
 const small = (a, key, s, doing = show.doing && (a.short || a.now)) => h("div", { class: "card", "data-look": s, "data-leads": Boolean(a.leads) && "" },
   h("button", { class: "head", "aria-expanded": "false", "data-key": key, title: doing ? a.title : a.now || a.title, onclick: () => fold(key, drawAgents) },
+    face(a, s, true),
     a.leads && h("span", { class: "role" }, icon("pick"), h("span", null, a.leads)),
     h("span", { class: show.doing && !doing ? "title none" : "title" }, h("span", null, doing || a.title || "New thread")),
-    h("span", { class: "meta" }, dot(a, s, true), h("b", { class: s === "working" && "unseen" }, s === "lost" ? "Lost" : s === "waits" && through(waits(a)) ? `A${a.waits} done` : how(a) || STATE[s].split(" for ")[0]), spot(a.machine), a.uses && a.uses !== a.machine && h("span", { class: "uses" }, spot(a.uses)), maker(a.model))),
+    h("span", { class: "meta" }, h("b", { class: s === "working" && "unseen" }, s === "lost" ? "Lost" : s === "waits" && through(waits(a)) ? `A${a.waits} done` : how(a) || STATE[s].split(" for ")[0]), spot(a.machine), a.uses && a.uses !== a.machine && h("span", { class: "uses" }, spot(a.uses)), maker(a.model))),
   pill(key, () => link(a)), sign(a))
 
 function card(a, root) {
@@ -346,7 +366,8 @@ function card(a, root) {
   return h("div", { class: "card", "data-look": s, "data-leads": Boolean(a.leads && awake(a)) && "" },
     h("button", { class: "head", "aria-expanded": String(open), "data-key": key, onclick: () => fold(key, drawAgents) },
       role && h("span", { class: "role" }, role),
-      h("span", { class: "title" }, dot(a, s), h("span", null, a.title || "New thread")),
+      face(a, s),
+      h("span", { class: "title" }, h("span", null, a.title || "New thread")),
       a.now ? h("span", { class: "now" }, a.now) : busy && !a.native && h("span", { class: "now none" }, "Has not said what it is doing"),
       h("span", { class: "meta" }, meta.map(m => h("span", null, m))),
       !open && a.steps && strip(a)),
@@ -389,9 +410,9 @@ function twig(a, from) {
 // The cards are as wide as the number of them beside each other allows.
 function wood(kids) {
   const tree = h("ul", { class: "across", "data-small": !show.details }, kids)
-  let deep = 1
+  let deep = tree.querySelector(":scope > :is(.me, .group)") ? 0 : 1     // those stand before the cards, in a place of their own
   for (let at = ":scope > li"; tree.querySelector(at += " > .next > li");) deep++
-  tree.style.setProperty("--deep", deep - !pick)
+  tree.style.setProperty("--deep", deep || 1)
   return tree
 }
 function stem(p, list) {
@@ -412,6 +433,14 @@ function dashed(a, box) {
   const y0 = one.top + one.height * (right || left ? .82 : .3) - box.top, y1 = two.top + two.height * (right || left ? .82 : two.top > one.top ? .3 : .7) - box.top, tip = x1 - way * 6
   return [[`waits ${a.n}`, `M${n(x0)} ${n(y0)}C${n(x0 + (left ? -bend : bend))} ${n(y0)} ${n(tip - way * bend)} ${n(y1)} ${n(tip)} ${n(y1)}`],
     [`tip ${a.n}`, `M${n(x1)} ${n(y1)}l${-way * 7}-4v8z`]]
+}
+// A tree that is lower than the page spreads out down to its end.
+function airy() {
+  const tree = $("wood").querySelector(".across"), ends = tree?.querySelectorAll(".next > li:not(:has(> .slim, > .next))").length
+  if (!ends || !tree.offsetParent) return
+  tree.style.setProperty("--air", "0px")
+  const free = innerHeight - 40 - tree.getBoundingClientRect().bottom - scrollY
+  tree.style.setProperty("--air", `${Math.max(0, Math.min(18, free / ends / 2)).toFixed(1)}px`)
 }
 const LINE = { working: "go", blocked: "stop", lost: "lost" }
 function wires() {
@@ -515,7 +544,7 @@ function drawAgents() {
   put($("wood"), !groups.length ? h("p", { class: "empty" }, list.length ? "Everybody has finished." : "Nothing happened here in the last day.")
     : flat ? (columns = room(), wood(pick ? you(stem(...groups[0])) : groups.map(([p, r]) => group(p, r))))
     : spread(pick ? listing(...groups[0]) : groups.map(([p, r]) => [1 + r.reduce((n, a) => n + size(a), 0), group(p, r)])))
-  wires()
+  airy(); wires()
   const open = opened.has("everything")
   put($("everything"), h("button", { class: "unfold", "aria-expanded": String(open), "data-key": "everything", onclick: () => fold("everything", drawAgents) }, icon("log"), pick ? "Everything that happened here" : "Everything that happened"),
     open && timeline(pick, "", true))
@@ -801,6 +830,7 @@ addEventListener("hashchange", () => {
 document.addEventListener("visibilitychange", () => { if (!document.hidden) look_up() })
 new ResizeObserver(() => { if (state && room() !== columns) drawAgents() }).observe($("tree"))
 new ResizeObserver(wires).observe($("wood"))
+addEventListener("resize", airy)
 setInterval(tick, 1000)
 arrange()
 rest()

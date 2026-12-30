@@ -343,6 +343,18 @@ try:
     two()
     is_(tool('now', agent='two', text='Hinges')[0], f'ok, you are A{other}')
 
+    # An icon shows what kind of agent somebody is for now: by its title, what it says and its files, or the nearest one of the library.
+    def kinds():
+        return {a['id']: a['kind'] for a in state()['agents'] if a['id'] in ('one', 'two')}
+
+    now = dict(state='working', began=time.time() + 1, changed=time.time())
+    pair = [dict(id='one', title='Ladders', **now), dict(id='two', title='Acorns for winter', **now)]
+    watch(threads=pair, did=dict(one=dict(files={'broadcast-camera.ts': 6, 'zoom.ts': 2}, acts=dict(build=7, check=3, read=1)), stranger=dict(files={}, acts={})))
+    is_(kinds(), dict(one=dict(icon='video-camera', name='Camera', tone='look', does='building and checking'), two=dict(icon='acorn', name='Acorn', tone='talk', does='')))
+    assert not any('did' in a for a in state()['agents'])
+    picture = http('/i/acorn')
+    is_([picture[0], picture[1]['Content-Type'], '<svg' in picture[2], http('/i/nothing')[0]], [200, 'image/svg+xml', True, 404])
+
     # A link shows one project to somebody else, for a day, and nothing can be done with it.
     def shared(path, **more):
         return http(link + path, **more)
@@ -359,7 +371,11 @@ try:
     assert len(link.removeprefix('/s/')) == 40, link
     status, headers, page = shared('')
     is_([status, headers['Cache-Control'], headers['Set-Cookie'], 'data-guest' in page, 'app.js' in page], [200, 'no-store', None, True, True])
-    assert 'og:title" content="Orchard"' in page and 'one day' in page, page
+    assert 'og:title" content="Orchard"' in page and 'one day' in page and f'{env["SITE"]}{link}/preview.png' in page, page
+    # Its picture in a message shows this project.
+    drawn = urllib.request.urlopen('http://' + PUBLIC + link + '/preview.png')
+    of_project, of_all = drawn.read(), urllib.request.urlopen('http://' + PUBLIC + '/preview.png').read()
+    is_([drawn.headers['Content-Type'], drawn.headers['Cache-Control'], of_project[:4], of_all[:4], of_project != of_all], ['image/png', 'private, max-age=300', b'\x89PNG', b'\x89PNG', True])
     for word in ('sign-out', 'Sign out', 'extras', 'sharing', '<!--', '{{', env['GATE_URL']):
         assert word not in page, word
     full, seen = state(), shared('/api/state')[2]
@@ -375,7 +391,7 @@ try:
     is_(set(seen), {'now', 'until', 'projects', 'agents', 'machines', 'releases'})
     # Not a word of the other projects, of T3's own names or of what only the owner sees, in all that comes out.
     whole = json.dumps([seen, shared('/api/log')[2], *(shared(f'/api/log?thing=A{a["n"]}&project=gazette')[2] for a in full['agents']), shared('/api/log?thing=owner')[2], shared('/api/log?thing=mini')[2], shared('/api/log?thing=v30')[2]])
-    for word in ('gazette', 'Gazette', 'headlines', 'Weekend', 'secret.txt', 'editor', 'stranger', 'Which project', 'example/', '"boss"', '"kid"', '"e1"', 'env', 'Signed', 'link that shows', 'New key'):
+    for word in ('gazette', 'Gazette', 'headlines', 'Weekend', 'secret.txt', 'editor', 'stranger', 'Which project', 'example/', '"boss"', '"kid"', '"e1"', 'env', 'Signed', 'link that shows', 'New key', '"did"', 'broadcast-camera'):
         assert word not in whole, word
     assert 'Tracing light' in whole and 'Combining v11' in whole
     is_(shared(f'/api/log?thing=A{next(a["n"] for a in full["agents"] if a["id"] == "editor")}')[2], [])
@@ -395,7 +411,7 @@ try:
     is_(http('/api/share?project=gazette', method='DELETE', Cookie=cookie)[0], 204)
     is_(shared('/api/state')[0], 200)
     is_(http('/api/share?project=orchard', method='DELETE', Cookie=cookie)[0], 204)
-    is_([shared('')[0], shared('/api/state', If_None_Match=tag)[0], shared('/api/log')[0], state()['shares']], [410, 401, 401, []])
+    is_([shared('')[0], shared('/preview.png')[0], shared('/api/state', If_None_Match=tag)[0], shared('/api/log')[0], state()['shares']], [410, 410, 401, 401, []])
     link = http('/api/share', dict(project='orchard'), Cookie=cookie, **J)[2]['path']
     is_(shared('/api/state')[0], 200)
     subprocess.run(['psql', '-q', database, '-c', "update passes set expires = now() - interval '1 second' where kind = 'share'"], check=True)

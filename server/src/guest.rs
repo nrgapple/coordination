@@ -18,7 +18,7 @@ pub fn state(all: &Value, project: &Value, until: i64) -> Value {
     let name = |id: &Value| id.as_str().and_then(|id| names.get(id));
     let agents: Vec<_> = ours().map(|a| {
         let mut out = only(a, &["n", "project", "machine", "title", "native", "model", "state", "flag", "leads", "now", "short", "detail", "uses", "waits", "issues",
-            "began", "started", "changed", "said", "closed", "how", "steps", "memory"]);
+            "began", "started", "changed", "said", "closed", "how", "steps", "memory", "kind"]);
         out.insert("id".into(), json!(name(&a["id"])));
         if let Some(parent) = name(&a["parent"]) {
             out.insert("parent".into(), json!(parent));
