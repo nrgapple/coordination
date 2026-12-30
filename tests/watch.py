@@ -192,6 +192,7 @@ try:
     t3.execute("update orchestration_v2_projection_runs set status = 'running', completed_at = null where thread_id = 'film'")
     until(lambda: got[-1].get('clashes'), 8, 'Nobody notices that two change the same files')
     is_(got[-1]['clashes'], [dict(who=['boss', 'film'], files=['fence.txt', 'gate.txt'], sure=['fence.txt'])])
+    is_(list(HOME.glob('try-*')), [])
     is_({str(p) for p in (HOME/'orchard/.git').rglob('*')} ^ untouched, set())     # and nothing was written there
     t3.execute("update orchestration_v2_projection_runs set status = 'completed', completed_at = ? where thread_id = 'film'", (iso(),))
     until(lambda: not got[-1]['clashes'], 8, 'The warning stays')

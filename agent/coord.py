@@ -352,7 +352,7 @@ class Clashes:
             both &= both and open[a] | open[b] | set(self.git(root, 'diff', '--name-only', one, two)[1])
             if not both:
                 continue
-            with tempfile.TemporaryDirectory() as aside:     # what git writes down while it tries stays out of the repository
+            with tempfile.TemporaryDirectory(prefix='try-', dir=HERE) as aside:     # what git writes down while it tries stays out of the repository and on this drive
                 code, lines = self.git(root, 'merge-tree', '--write-tree', '--name-only', '--no-messages', one, two,
                                        GIT_OBJECT_DIRECTORY=aside, GIT_ALTERNATE_OBJECT_DIRECTORIES=str(store))
             files, sure = found.setdefault(tuple(sorted((owner[a][1], owner[b][1]))), (set(), set()))
