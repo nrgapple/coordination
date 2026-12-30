@@ -56,7 +56,9 @@ pub fn tell(e: &Value) -> Option<String> {
                 said.push(format!("Note: {note}"));
             }
         }
+        ("item", true, _) if was["state"] == "working" => said.push(format!("Nobody works on it any more: {name}")),
         ("item", true, _) => said.push(format!("Taken out: {name}")),
+        ("item", _, true) if now["state"] == "working" && now["agent"].is_i64() => said.push(format!("A{} works on {name}", now["agent"])),
         ("item", _, true) => said.push(format!("Added: {name} ({})", word(&now["state"]))),
         ("item", ..) => {
             if changed("release") {

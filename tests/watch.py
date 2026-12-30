@@ -48,11 +48,11 @@ def git(at, *args):
     return subprocess.run(['git', '-C', str(HOME/at), '-c', 'user.name=x', '-c', 'user.email=x@example.com', *args], check=True, capture_output=True, text=True).stdout
 
 
-def write(at, **files):
+def write(at, says='x', **files):
     for name, text in files.items():
         (HOME/at/f'{name}.txt').write_text(text)
     git(at, 'add', '-A')
-    git(at, 'commit', '-qm', 'x')
+    git(at, 'commit', '-qm', says)
 
 
 # A repository with a checkout for each of two agents. Both change the same line of one file and different lines of another, and
@@ -64,7 +64,7 @@ git('orchard', 'remote', 'add', 'origin', 'git@github.com:example/Orchard.git')
 write('orchard', fence='red\n', gate=lines, shed='old\n', tree='low\n')
 for name, colour, gate in [('boss', 'green\n', 'first\n' + lines), ('film', 'blue\n', lines + 'last\n')]:
     git('orchard', 'worktree', 'add', '-qb', name, str(HOME/'trees'/name))
-    write(f'trees/{name}', fence=colour, gate=gate, shed='new\n')
+    write(f'trees/{name}', says=f'The {name} paints (#{len(name)}, #70)', fence=colour, gate=gate, shed='new\n')
 # A third branch changes what "boss" changes too, and "film" only carries it: that is no clash between the two.
 write('orchard', roof='flat\n')
 for name, roof in [('else', 'steep\n'), ('boss', 'round\n')]:
@@ -72,7 +72,7 @@ for name, roof in [('else', 'steep\n'), ('boss', 'round\n')]:
         git('orchard', 'worktree', 'add', '-qb', name, str(HOME/'trees'/name))
     else:
         git(f'trees/{name}', 'merge', '-q', 'main')
-    write(f'trees/{name}', roof=roof)
+    write(f'trees/{name}', says=f'WIP roof #8, see other/orchard#99', roof=roof)
 git('trees/film', 'merge', '-q', 'else')
 (HOME/'trees/film/tree.txt').write_text('not committed\n')
 untouched = {str(p) for p in (HOME/'orchard/.git').rglob('*')}
@@ -192,6 +192,8 @@ try:
     t3.execute("update orchestration_v2_projection_runs set status = 'running', completed_at = null where thread_id = 'film'")
     until(lambda: got[-1].get('clashes'), 8, 'Nobody notices that two change the same files')
     is_(got[-1]['clashes'], [dict(who=['boss', 'film'], files=['fence.txt', 'gate.txt'], sure=['fence.txt'])])
+    # Their own commits tell what each of them works on. "film" only carries what somebody else did for #8.
+    is_(got[-1]['work'], [dict(who='boss', hands=[8, 4, 70], made=[8, 4, 70]), dict(who='film', hands=[4, 70], made=[4, 70])])
     is_(list(HOME.glob('try-*')), [])
     is_({str(p) for p in (HOME/'orchard/.git').rglob('*')} ^ untouched, set())     # and nothing was written there
     t3.execute("update orchestration_v2_projection_runs set status = 'completed', completed_at = ? where thread_id = 'film'", (iso(),))

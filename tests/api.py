@@ -53,9 +53,9 @@ def tool(name, machine='mini', agent='boss', here='orchard', **arguments):
     return out['result']['content'][0]['text'], out['result']['isError']
 
 
-def watch(machine='mini', release=None, titles=None, **seen):
+def watch(machine='mini', release=None, titles=None, open=None, **seen):
     if release:
-        seen['releases'] = dict(orchard=dict(release, **(dict(titles=titles) if titles else {})))
+        seen['releases'] = dict(orchard=dict(release, **(dict(titles=titles) if titles else {}), **(dict(open=open) if open else {})))
     for t in seen.get('threads', []):
         t.setdefault('project', 'orchard')
     assert http('/api/watch', seen, Authorization='Bearer ' + keys[machine])[0] == 204
@@ -238,6 +238,34 @@ try:
     watch(release=dict(live=[dict(v10, version=n, items=[]) for n in (5, 8)]))
     is_([(r['version'], r['phase']) for r in state()['releases']], [(12, 'planned'), (11, 'live'), (10, 'live'), (8, 'live'), (5, 'live')])
     is_(len(names(12)), 3)
+
+    # What somebody works on stands in the next release by itself: from commits, linked issues and what they say.
+    def work():
+        return {i['issue']: (i['state'], i.get('agent'), i.get('found')) for i in release(12)['items'] if i.get('issue')}
+
+    def look(candidate=None, hands=(9, 70), **more):
+        watch(threads=[dict(id='kid', title='Ball parks', parent='boss', state='working', began=time.time() + 1, changed=time.time())],
+              work=[dict(who='kid', hands=hands, made=[9, 70, 6])], release=dict(live=[], candidate=candidate, ready=[]), **more)
+
+    n = kid['n']
+    is_(tool('now', text='Combining v12, then #72')[1], False)     # whoever puts it together names everybody's
+    look(titles={'70': 'Seventy'}, open=[3, 9, 70, 71, 72, 86])
+    is_(work(), {3: ('planned', n, None), 9: ('working', n, None), 70: ('working', n, True), 86: ('working', n, True)})
+    is_({i['title'] for i in release(12)['items'] if i.get('found')}, {'Seventy', 'Issue 86'})
+    is_(log('orchard', 'v12')[1]['text'], f'A{n} works on #70 Seventy')
+    before = len(log('orchard', 'v12'))
+    look()     # the same again says nothing new
+    is_(len(log('orchard', 'v12')), before)
+    tool('now', agent='kid', text='Lamps (#71), and #5000 is not open')
+    look(dict(items=[dict(issue=70, title='Seventy'), dict(issue=6, title='Six')]))
+    is_(work(), {3: ('planned', n, None), 9: ('working', n, None), 70: ('merged', n, None), 86: ('working', n, True), 71: ('working', n, True), 6: ('merged', n, None)})
+    assert '#71 (working)' in tool('board')[0], tool('board')
+    tool('now', agent='kid', text='All lamps in', state='done')
+    watch(work=[], release=dict(live=[], candidate=None, ready=[]))
+    is_(work(), {3: ('planned', n, None), 9: ('working', n, None), 70: ('planned', n, None), 6: ('planned', n, None)})
+    assert 'Nobody works on it any more: #71 Issue 71' in [e['text'] for e in log('orchard', 'v12')]
+    tool('release', drop=[6, 70])
+    is_([release(11)['tested'], release(11)['passed'] >= release(11)['tested'], release(11)['live_at'], release(10)['passed']], [round(t - 100), True, round(t), round(t - 5010)])
 
     text, wrong = tool('board')
     assert not wrong and 'v12 planned' in text and 'v11 is live' in text and 'A1 mini' in text, text

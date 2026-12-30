@@ -20,8 +20,12 @@ select jsonb_build_object(
       'steps', steps, 'memory', round(memory::numeric, 2), 'opener', opener)) order by n) from shown s), '[]'),
   'shares', coalesce((select jsonb_agg(jsonb_build_object('project', project, 'until', extract(epoch from expires)::bigint) order by expires) from passes where kind = 'share' and expires > now()), '[]'),
   'releases', coalesce((select jsonb_agg(jsonb_strip_nulls(jsonb_build_object('project', project, 'version', version, 'phase', phase,
-      'since', extract(epoch from since)::bigint, 'note', note, 'sha', left(sha, 10), 'live_at', extract(epoch from live_at)::bigint, 'checks', checks,
-      'items', coalesce((select jsonb_agg(jsonb_strip_nulls(jsonb_build_object('issue', issue, 'title', title, 'state', state, 'agent', agent)) order by id)
+      'since', extract(epoch from since)::bigint, 'note', note, 'sha', left(sha, 10), 'live_at', extract(epoch from live_at)::bigint, 'checks', checks, 'tested', tested, 'passed', passed,
+      'items', coalesce((select jsonb_agg(jsonb_strip_nulls(jsonb_build_object('issue', issue, 'title', title, 'state', state, 'agent', agent, 'found', nullif(found, false))) order by id)
                          from items i where i.project = r.project and i.release = r.version), '[]'))) order by project, version desc)
-      from (select *, row_number() over (partition by project order by version desc) as place from releases) r where place <= 60), '[]')
+      from (select *, row_number() over (partition by project order by version desc) as place from releases) r,
+        lateral (select extract(epoch from min(at) filter (where now ->> 'phase' = 'testing'))::bigint as tested,
+                        extract(epoch from coalesce(max(at) filter (where now ->> 'phase' = 'passed'), max(at) filter (where now ->> 'phase' = 'deploying')))::bigint as passed
+                 from log where kind = 'release' and log.project = r.project and thing = 'v' || version) t
+      where place <= 60), '[]')
 )

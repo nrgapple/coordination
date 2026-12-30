@@ -53,6 +53,8 @@ setTimeout(() => (async () => {
   await go('#releases [data-key="who 4"]'); out.whoJumps = document.body.dataset.half + " " + !!q("#A4 .more")
   await go('[data-key="A4"]'); await go("#needs button"); out.needsJumps = !!q("#A4 .more")
   location.hash = "orchard/releases"; await wait(40); await go('[data-key="v52"]'); await wait(50); out.history = !!q(".inside .log")
+  out.spent = all(".spent").map(e => [e.querySelector("p").textContent, [...e.querySelectorAll("li")].map(l => l.textContent).join(", "), Math.round([...e.querySelectorAll("rect")].reduce((n, r) => n + r.getBoundingClientRect().width, 0) - e.querySelector("svg").getBoundingClientRect().width)].join(" | "))
+  out.found = all(".release .tally").map(e => `${e.textContent}: ${e.nextSibling.children.length}`)
   const parts = () => all(".current > .release").map(r => !!r.querySelector(".items"))
   out.releases = [parts()]; await go('[data-key="fold orchard v55"]'); await go('[data-key="fold orchard v56"]'); await go('[data-key="fold orchard v54"]'); out.releases.push(parts(), CHOSEN.folds)
   const n = all(".history ol > li .row").length; await go('[data-key="history"]'); out.more = n + " to " + all(".history ol > li .row").length

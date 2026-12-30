@@ -535,7 +535,7 @@ function named(r, i) {
   return i.issue && repo ? h("a", { href: `https://github.com/${repo}/issues/${i.issue}`, target: "_blank", rel: "noopener" }, text) : text
 }
 
-const things = r => h("ul", { class: "items" }, r.items.map(i => h("li", { "data-state": i.state },
+const things = (r, items = r.items) => h("ul", { class: "items" }, items.map(i => h("li", { "data-state": i.state },
   h("i", { class: "mark", "aria-hidden": "true" }),
   h("span", { class: "what" }, named(r, i)),
   i.agent && who(i.agent),
@@ -554,21 +554,51 @@ function release(r, open, inner) {
   const log = `what v${r.version}`, wait = r.phase === "live" ? since(r.live_at || r.since, "for ") : since(r.since, "for ")
   return h("article", { class: "release", "data-phase": r.phase },
     h("div", { class: "top" },
-      h("button", { class: "unfold", "aria-expanded": String(open), "data-key": `fold ${key}`, onclick: turn }, icon("more"), h("h2", null, `v${r.version}`), h("span", null, h("b", null, PHASE[r.phase]), " ", open ? wait : `· ${count(r.items.length, "change")}`)),
+      h("button", { class: "unfold", "aria-expanded": String(open), "data-key": `fold ${key}`, onclick: turn }, icon("more"), h("h2", null, `v${r.version}`), h("span", null, h("b", null, PHASE[r.phase]), " ", open ? wait : `· ${count(r.items.filter(i => !i.found).length, "change")}`)),
       pill(`v${r.version}`, () => copyRelease(r))),
     open && inner(),
     open && h("div", { class: "what" }, h("button", { class: "unfold", "aria-expanded": String(opened.has(log)), "data-key": log, onclick: () => fold(log, drawReleases) }, icon("log"), "What happened"), opened.has(log) && timeline(r.project, `v${r.version}`)))
 }
 
+// Where its time went, from the moment the one before was live: until the checks began, until they passed, until it was live.
+const PARTS = ["Changes coming in", "Checks", "Going live"]
+function spent(r) {
+  const before = list.find(o => o.phase === "live" && o.version < r.version)?.live_at, live = r.phase === "live", end = live ? r.live_at : now()
+  if (!before || !end || end < before) return
+  const passed = live || r.phase === "passed" || r.phase === "deploying" ? r.passed : null
+  const tested = r.phase === "planned" || r.phase === "combining" ? null : r.tested || passed && r.checks && passed - r.checks / 1000
+  const at = [before, tested || passed || end, passed || end, end]
+  return PARTS.map((_, i) => Math.max(0, at[i + 1] - at[i]))
+}
+function bar(parts, title) {
+  const all = parts.reduce((a, b) => a + b, 0) || 1, wide = parts.map(s => s && Math.max(s / all * 100, 1.2)), sum = wide.reduce((a, b) => a + b, 0) || 1
+  let x = 0
+  return h("div", { class: "spent" }, h("p", null, title),
+    svg("svg", { "aria-hidden": "true" }, ...wide.map((w, i) => svg("rect", { class: `p${i}`, x: `${(x += w) && (x - w) / sum * 100}%`, width: `${w / sum * 100}%`, height: "100%" }))),
+    h("ul", null, parts.map((s, i) => s >= 1 && h("li", null, h("i", { class: `p${i}` }), PARTS[i], " ", h("b", null, span(s))))))
+}
+const spentOn = r => {
+  const parts = spent(r), before = parts && list.find(o => o.phase === "live" && o.version < r.version)
+  return parts && bar(parts, `${span(parts.reduce((a, b) => a + b, 0))} ${r.phase === "live" ? "after" : "since"} v${before.version}`)
+}
+const middle = list => list.sort((a, b) => a - b)[list.length >> 1]
+function usually(lives) {
+  const all = lives.slice(0, 10).map(spent).filter(Boolean)
+  return all.length > 2 && bar(PARTS.map((_, i) => middle(all.map(p => p[i]))), `What the last ${all.length} usually took`)
+}
+
 function coming(r, i) {
   const at = r.phase === "failed" ? 2 : r.phase === "deploying" ? 4 : STEPS.findIndex(([p]) => p === r.phase)
-  const most = usual(), done = r.items.filter(i => i.state === "ready" || i.state === "merged").length
+  const sure = r.items.filter(i => !i.found), more = r.items.filter(i => i.found)     // found: nobody promised it for this one
+  const most = usual(), done = sure.filter(i => i.state === "ready" || i.state === "merged").length
   const bar = r.phase === "testing" && most > 0 && h("progress", { max: Math.round(most), value: Math.min(Math.round(now() - r.since), Math.round(most)), "data-since": r.since, "aria-label": "Checks" })
   return release(r, i === 0, () => [
     h("ol", { class: "steps" }, STEPS.map(([, label], i) => h("li", { class: i < at ? "past" : i === at ? "here" : null, "aria-current": i === at && "step" }, i === 4 && r.phase === "deploying" ? "Deploying" : label))),
     bar, bar && h("p", { class: "usual" }, `The checks usually take about ${span(Math.round(most / 60) * 60)}.`),
     r.note && h("p", { class: "note" }, r.note),
-    r.items.length ? [h("p", { class: "tally" }, `${done} of ${count(r.items.length, "change")} ready`), things(r)] : h("p", { class: "empty" }, "Nothing is planned for it yet.")])
+    sure.length ? [h("p", { class: "tally" }, `${done} of ${count(sure.length, "change")} ready`), things(r, sure)] : h("p", { class: "empty" }, "Nothing is in it yet."),
+    more.length > 0 && [h("p", { class: "tally" }, `${count(more.length, "more is", "more are")} being worked on, for this release or a later one`), things(r, more)],
+    r.phase !== "planned" && spentOn(r)])
 }
 
 function past(r) {
@@ -578,8 +608,8 @@ function past(r) {
       h("button", { class: "unfold", "aria-expanded": String(open), "data-key": key, onclick: () => fold(key, drawReleases) }, icon("more"), h("b", null, `v${r.version}`),
         h("span", null, r.items.length ? r.items.length === 1 ? r.items[0].title : count(r.items.length, "change") : r.note || "No issue named"), h("time", null, clock(r.live_at || r.since))),
       pill(key, () => copyRelease(r))),
-    open && h("div", { class: "inside" }, r.note && h("p", { class: "note" }, r.note), things(r),
-      h("p", { class: "facts" }, [r.checks && `Checks took ${span(r.checks / 1000)}`, r.sha && `commit ${r.sha}`].filter(Boolean).join(", ")), timeline(r.project, key)))
+    open && h("div", { class: "inside" }, r.note && h("p", { class: "note" }, r.note), things(r), spentOn(r) || r.checks && h("p", { class: "facts" }, `Checks took ${span(r.checks / 1000)}`),
+      h("p", { class: "facts" }, r.sha && `commit ${r.sha}`), timeline(r.project, key)))
 }
 
 function drawReleases() {
@@ -589,8 +619,8 @@ function drawReleases() {
   const some = opened.has("history") ? old : old.slice(0, 12)
   put($("releases"),
     h("div", { class: "current" }, next.map(coming),
-      live && release(live, true, () => [live.note && h("p", { class: "note" }, live.note), live.items.length > 0 && things(live)])),
-    old.length > 0 && h("div", { class: "history" }, h("h2", null, "Earlier releases"),
+      live && release(live, true, () => [live.note && h("p", { class: "note" }, live.note), live.items.length > 0 && things(live), spentOn(live)])),
+    old.length > 0 && h("div", { class: "history" }, h("h2", null, "Earlier releases"), usually([live, ...old]),
       [...Map.groupBy(some, r => day(r.live_at || r.since))].map(([name, list]) => [h("h3", null, name), h("ol", null, list.map(past))]),
       some.length < old.length && h("button", { "data-key": "history", onclick: () => fold("history", drawReleases) }, `Show ${old.length - some.length} more`)))
   document.body.toggleAttribute("data-releases", list.length > 0)

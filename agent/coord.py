@@ -282,26 +282,36 @@ class Work:
         return round(min(1, used/(full or self.full.get(size, size))), 2)
 
 
+def named(text):
+    """The issues that a commit's first line names."""
+    return [int(n) for n in re.findall(r'(?<![\w/])#([1-9]\d*)\b', text)]
+
+
 class Clashes:
     """Which files two agents at work are both changing, each in a checkout of their own, and which of them git cannot combine.
-    T3 does not always know in which checkout somebody works. Their commands name it."""
+    And which issues each of them works on, by the commits made there. T3 does not always know in which checkout somebody
+    works. Their commands name it."""
     SAID = """select coalesce(json_extract(payload_json, '$.fileName'), json_extract(payload_json, '$.input')) from orchestration_v2_projection_turn_items
               where thread_id = ? and type in ('command_execution', 'file_change', 'dynamic_tool') order by ordinal desc limit 200"""
 
     def __init__(self):
-        self.at, self.found = 0, []
+        self.at, self.found, self.work = 0, [], []
 
     def look(self, known, threads):
         if time.time() - self.at >= CLASH and shutil.which('git'):
-            self.at, self.found = time.time(), []
+            self.at, self.found, self.hands = time.time(), [], {}
+            chief = {t['id']: t['parent'] for t in threads if t.get('native') and t.get('parent')}
             try:
                 for key in {t['project'] for t in threads}:
-                    ids = [t['id'] for t in threads if t['project'] == key and t['state'] == 'working']
+                    ids = {t['id']: t['state'] == 'working' for t in threads if t['project'] == key and
+                           (t['state'] == 'working' or not t.get('native') and not t.get('closed') and t['changed'] > time.time() - 3 * 3600)}
                     roots = {p['root'] for p in known.values() if p['key'] == key and (Path(p['root'])/'.git').exists()}
-                    if len(ids) > 1:
-                        self.found += [c for root in sorted(roots) for c in self.between(root, ids)]
+                    if ids:
+                        self.found += [c for root in sorted(roots) for c in self.between(root, ids, chief)]
             except (sqlite3.Error, OSError, subprocess.SubprocessError) as e:
                 print(type(e).__name__, e, file=sys.stderr, flush=True)
+            # The latest first. "hands" is not in main yet, "made" is all of the last two days.
+            self.work = [dict(who=id, hands=list(dict.fromkeys(hands))[:20], made=list(dict.fromkeys(made))[:20]) for id, (hands, made) in sorted(self.hands.items()) if hands or made]
         return self.found
 
     def git(self, root, *args, **env):
@@ -309,7 +319,7 @@ class Clashes:
                            env=dict(os.environ, GIT_OPTIONAL_LOCKS='0', **env), creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
         return r.returncode, r.stdout.splitlines()
 
-    def between(self, root, ids):
+    def between(self, root, ids, chief):
         # Each checkout belongs to whoever names it most often, by its last two folders. T3's own word counts more.
         trees = {}
         for block in '\n'.join(self.git(root, 'worktree', 'list', '--porcelain')[1]).split('\n\n'):
@@ -326,25 +336,32 @@ class Clashes:
                     for tree in trees:
                         if re.search(re.escape(tree) + r'(?![\w.-])', text):
                             times[tree] = times.get(tree, 0) + 1
-                for tree, n in times.items():
-                    if tree in trees and n >= 10 and n > owner.get(tree, (0,))[0]:
-                        owner[tree] = n, id
+                for tree, n in times.items():     # somebody at work comes before somebody who has finished
+                    if tree in trees and n >= 10 and (ids[id], n) > owner.get(tree, ((False, 0),))[0]:
+                        owner[tree] = (ids[id], n), id
         open = {tree: {line[3:].split(' -> ')[-1].strip('"') for line in self.git(trees[tree][0], 'status', '--porcelain', '-uno')[1]} for tree in owner}
         # Only what was committed in that checkout and is not in main counts. A branch also carries what others have done.
         main = self.git(root, 'for-each-ref', '--format=%(refname)', *(f'refs/{at}/{name}' for at in ('heads', 'remotes/origin') for name in ('main', 'master')))[1]
         own = {}
         for tree in owner:
-            made = {line.split(' ', 1)[0] for line in self.git(trees[tree][0], 'reflog', '--format=%H %gs')[1] if re.match(r'\w+ (commit(?! \(merge)|rebase)', line)}
+            made = {}
+            for line in self.git(trees[tree][0], 'reflog', '--format=%H %ct %gs')[1]:
+                sha, at, what = (line + '  ').split(' ', 2)
+                if re.match(r'commit(?! \(merge)|rebase', what):
+                    made.setdefault(sha, (int(at), what))
+            hands, lately = self.hands.setdefault(chief.get(owner[tree][1], owner[tree][1]), ([], []))
+            lately += [n for at, what in made.values() if at > time.time() - 2 * 86400 for n in named(what)]
             own[tree] = set(open[tree])
-            for line in self.git(root, 'log', '--no-merges', '--name-only', '--format=%x00%H', trees[tree][1], '--not', *main)[1] if main else []:
+            for line in self.git(root, 'log', '--no-merges', '--name-only', '--format=%x00%H %s', trees[tree][1], '--not', *main)[1] if main else []:
                 if line.startswith('\0'):
-                    mine = line[1:] in made
+                    mine = line[1:].split(' ', 1)[0] in made
+                    hands += named(line) if mine else []
                 elif line and mine:
                     own[tree].add(line)
         store = Path(root, *self.git(root, 'rev-parse', '--git-common-dir')[1][:1])/'objects'
         found = {}
         for a, b in itertools.combinations(sorted(owner), 2):
-            if owner[a][1] == owner[b][1]:
+            if owner[a][1] == owner[b][1] or not (owner[a][0][0] and owner[b][0][0]):
                 continue
             one, two = trees[a][1], trees[b][1]
             both = own[a] & own[b]
@@ -388,25 +405,27 @@ class Releases:
 
     def __init__(self, repo, records, next=None):
         self.repo, self.db, self.next, self.titles, self.asked = Path(repo), Path(records), next, {}, 0
+        self.open = []
         self.github = remote(repo)
 
     def items(self, *range):
         """Issues named by the commits. Those without one are not listed, and what is only begun does not count."""
         subjects = run('git', 'log', '--reverse', '--format=%s', *range, '--', cwd=self.repo)
         subjects = '\n'.join(s for s in subjects.splitlines() if not s.startswith('WIP'))
-        numbers = dict.fromkeys(int(n) for n in re.findall(r'(?<![\w/])#([1-9]\d*)\b', subjects))
+        numbers = dict.fromkeys(named(subjects))
         if any(n not in self.titles for n in numbers):
-            self.ask(2000)
+            self.ask()
         return [dict(issue=n, title=self.titles.get(n)) for n in numbers]
 
-    def ask(self, most):
-        """The titles on GitHub, at most every two minutes."""
+    def ask(self):
+        """What the issues are called on GitHub and which are open, at most every two minutes."""
         if self.github and time.time() - self.asked > 120:
             self.asked = time.time()
-            for i in json.loads(run('gh', 'issue', 'list', '--repo', self.github, '--state', 'all', '--limit', str(most),
-                                    '--json', 'number,title') or '[]'):
-                self.titles[i['number']] = i['title']
-        return {n: self.titles[n] for n in sorted(self.titles)[-100:]}
+            found = json.loads(run('gh', 'issue', 'list', '--repo', self.github, '--state', 'all', '--limit', '2000', '--json', 'number,title,state') or '[]')
+            if found:
+                self.titles.update({i['number']: i['title'] for i in found})
+                self.open = sorted(i['number'] for i in found if i['state'] == 'OPEN')
+        return dict(titles={n: self.titles[n] for n in sorted({*sorted(self.titles)[-100:], *self.open} & set(self.titles))}, **(dict(open=self.open) if self.open else {}))
 
     def look(self, last=3):
         file = self.db/'events.jsonl'
@@ -499,7 +518,7 @@ def watch(once=False):
         sys.stdout = sys.stderr = open(HERE/'watch.log', 'w', buffering=1)
         threading.Thread(target=lambda: (sys.stdin.read(), alone.set()), daemon=True).start()
     this = Path(__file__).stat().st_mtime
-    releases, titles = publishers(), {}
+    releases, told = publishers(), {}
     last, sent, quiet, busy = None, 0, None, False
     env, work = (T3/'environment-id').read_text().strip(), Work()
     clashes = Clashes()
@@ -509,12 +528,13 @@ def watch(once=False):
             seen = dict(env=env, jobs=jobs(), threads=threads(known))
             work.add(seen['threads'])
             seen['clashes'] = clashes.look(known, seen['threads'])
+            seen['work'] = clashes.work
             busy = any(t['state'] == 'working' for t in seen['threads'])
             if releases:
                 seen['releases'] = {key: r.look() for key, r in releases.items()}
                 for key, r in releases.items():
-                    if r.ask(100) != titles.get(key):
-                        seen['releases'][key]['titles'] = r.ask(100)
+                    if r.ask() != told.get(key):
+                        seen['releases'][key].update(r.ask())
             used = {t['project'] for t in seen['threads']} | set(releases)
             seen['projects'] = {p['key']: {k: v for k, v in p.items() if k != 'root'} for p in known.values() if p['key'] in used and 'name' in p}
             key = json.dumps(seen, sort_keys=True)
@@ -523,7 +543,7 @@ def watch(once=False):
                 status, text = post('/api/watch', seen)
                 if status == 204:
                     last, sent = key, time.time()
-                    titles.update({k: r['titles'] for k, r in seen.get('releases', {}).items() if 'titles' in r})
+                    told.update({k: {name: r[name] for name in ('titles', 'open') if name in r} for k, r in seen.get('releases', {}).items() if 'titles' in r})
                 if status != 204 or once:
                     print(status, text[:200], len(seen['threads']), 'threads in', ', '.join(sorted(used)), flush=True)
         except Exception as e:  # noqa: BLE001  T3 may be restarting, the disk away. Look again.

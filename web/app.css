@@ -314,6 +314,20 @@ progress::-moz-progress-bar { background: var(--tone) }
 [data-state=ready] .mark, [data-state=merged] .mark, [data-state=live] .mark { background: var(--go); border-color: var(--go) }
 .tally + .items { margin-top: -.35rem }
 
+/* Where the time of a release went. The three tones are told apart by people who see fewer colours, too. */
+.spent { font-size: .82rem; color: var(--muted); --p0: #8b7be0; --p1: #1fa3bd; --p2: #3fae5a }
+.spent svg { display: block; width: 100%; height: .6rem; margin: .35rem 0 .4rem; border-radius: 4px }
+.spent rect { stroke: var(--panel); stroke-width: 2px }
+.spent .p0 { fill: var(--p0); background: var(--p0) }
+.spent .p1 { fill: var(--p1); background: var(--p1) }
+.spent .p2 { fill: var(--p2); background: var(--p2) }
+.spent ul { display: flex; flex-wrap: wrap; gap: .15rem 1rem }
+.spent li { white-space: nowrap }
+.spent i { display: inline-block; width: .6rem; height: .6rem; margin-right: .4rem; border-radius: 2px }
+.spent b { color: var(--ink); font-weight: 600 }
+.history .spent { padding: .3rem 0 .2rem }
+.history .spent rect { stroke: var(--bg) }
+
 .current { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; align-content: start }
 .history h2 { font-size: 1.02rem; letter-spacing: -.015em; padding: .4rem 0 0 }
 .history h3 { font-size: .78rem; font-weight: 600; color: var(--muted); padding: .7rem 0 .2rem }

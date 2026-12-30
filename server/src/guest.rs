@@ -38,8 +38,8 @@ pub fn state(all: &Value, project: &Value, until: i64) -> Value {
         out
     }).collect();
     let releases: Vec<_> = list(&all["releases"]).filter(|r| &r["project"] == key).map(|r| {
-        let mut out = only(r, &["project", "version", "phase", "since", "note", "sha", "live_at", "checks"]);
-        out.insert("items".into(), list(&r["items"]).map(|i| only(i, &["issue", "title", "state", "agent"])).collect::<Vec<_>>().into());
+        let mut out = only(r, &["project", "version", "phase", "since", "note", "sha", "live_at", "checks", "tested", "passed"]);
+        out.insert("items".into(), list(&r["items"]).map(|i| only(i, &["issue", "title", "state", "agent", "found"])).collect::<Vec<_>>().into());
         out
     }).collect();
     json!({"now": all["now"], "until": until, "projects": [project], "agents": agents, "machines": machines, "releases": releases})
