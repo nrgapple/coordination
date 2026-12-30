@@ -19,8 +19,9 @@ const kept = {
   get: key => { try { return localStorage.getItem(key) } catch { return null } },
   set: (key, value) => { try { localStorage.setItem(key, value) } catch { /* a private window */ } },
 }
-// How many hours back finished agents are shown, and whether agents sent by others are.
-const show = { finished: Number(kept.get("finished") ?? 3), subagents: kept.get("subagents") !== "0", across: kept.get("across") === "1", details: kept.get("details") !== "0" }
+// How many hours back finished agents are shown, whether agents sent by others are, and in the tree from left to right what
+// stands on a card: everything, or on a small one the title of the chat or what the agent is doing.
+const show = { finished: Number(kept.get("finished") ?? 3), subagents: kept.get("subagents") !== "0", across: kept.get("across") === "1", details: kept.get("details") !== "0", doing: kept.get("doing") === "1" }
 
 function h(tag, props, ...kids) {
   const e = document.createElement(tag)
@@ -277,11 +278,12 @@ const slim = (a, key) => h("div", { class: "card slim", "data-look": look(a) },
     across() ? spot(a.machine, STATE[look(a)]) : dot(a, look(a)), h("span", { class: "title" }, a.title || "New thread"), how(a) && h("b", null, how(a)), since(ended(a), "", " ago")),
   pill(key, () => link(a)))
 
-// Only what it is about and how it stands, for the tree without details.
-const small = (a, key, s) => h("div", { class: "card", "data-look": s, "data-leads": Boolean(a.leads) && "" },
-  h("button", { class: "head", "aria-expanded": "false", "data-key": key, title: a.now || a.title, onclick: () => fold(key, drawAgents) },
+// Only what it is about, or what it is doing, and how it stands, for the tree without details. Whoever has not said what it is
+// doing keeps its title, in grey.
+const small = (a, key, s, doing = show.doing && (a.short || a.now)) => h("div", { class: "card", "data-look": s, "data-leads": Boolean(a.leads) && "" },
+  h("button", { class: "head", "aria-expanded": "false", "data-key": key, title: doing ? a.title : a.now || a.title, onclick: () => fold(key, drawAgents) },
     a.leads && h("span", { class: "role" }, icon("pick"), h("span", null, a.leads)),
-    h("span", { class: "title" }, h("span", null, a.title || "New thread")),
+    h("span", { class: show.doing && !doing ? "title none" : "title" }, h("span", null, doing || a.title || "New thread")),
     h("span", { class: "meta" }, dot(a, s, true), h("b", null, s === "lost" ? "Lost" : how(a) || STATE[s].split(" for ")[0]), spot(a.machine), a.uses && a.uses !== a.machine && h("span", { class: "uses" }, spot(a.uses)))),
   pill(key, () => link(a)))
 
@@ -435,6 +437,12 @@ const choose = (what, value) => {
   if (show.across && !show.details && (what === "across" || what === "details")) for (const key of [...opened]) if (/^A\d+$/.test(key)) opened.delete(key)
   drawAgents()
 }
+// The three kinds of cards in the tree from left to right.
+const VIEWS = [["Title", false, false], ["Doing", true, false], ["Details", null, true]]
+function view(doing, details) {
+  if (doing != null) { show.doing = doing; kept.set("doing", Number(doing)) }
+  choose("details", details)
+}
 function turn() {
   const on = !across()
   if (on) half = "agents"
@@ -452,7 +460,8 @@ function drawAgents() {
     h("button", { "aria-pressed": String(show.subagents), "data-key": "show subagents", onclick: () => choose("subagents", !show.subagents) }, icon(show.subagents ? "on" : "off"), "Subagents"),
     h("div", { class: "seg", role: "group", "aria-label": "Show finished agents" }, h("span", null, "Finished"),
       HOURS.map(([n, label]) => h("button", { "aria-pressed": String(show.finished === n), "data-key": `finished ${n}`, onclick: () => choose("finished", n) }, label))),
-    flat && h("button", { "aria-pressed": String(show.details), "data-key": "details", onclick: () => choose("details", !show.details) }, icon(show.details ? "on" : "off"), "Details"),
+    flat && h("div", { class: "seg", role: "group", "aria-label": "What stands on a card" },
+      VIEWS.map(([label, doing, details]) => h("button", { "aria-pressed": String(show.details ? details : !details && doing === show.doing), "data-key": `view ${label}`, onclick: () => view(doing, details) }, label))),
     h("button", { id: "turn", "aria-pressed": String(flat), "data-key": "across", "aria-label": "Tree from left to right", title: flat ? "Back to the list" : "Tree from left to right", onclick: turn }, icon("across")))
   const groups = [...state.projects, OTHER].map(p => [p, roots(list.filter(a => (a.project || "") === p.key))]).filter(([, r]) => r.length).sort((a, b) => b[1].some(awake) - a[1].some(awake))
   put($("wood"), !groups.length ? h("p", { class: "empty" }, list.length ? "Everybody has finished." : "Nothing happened here in the last day.")

@@ -42,6 +42,7 @@ create table if not exists agents (
   closed  timestamptz,                                    -- when it was archived or deleted in T3
   how     text                                            -- which of the two
 );
+alter table agents add column if not exists short text;       -- "now" in a few words, for the small cards
 alter table agents add column if not exists steps jsonb;      -- {to, of}: how many steps it took in every ten minutes, up to the slot "to" (Unix time / 600)
 alter table agents add column if not exists memory real;      -- how full its context is, from 0 to 1 where it sums it up
 alter table agents add column if not exists opener text;      -- thread id of the chat that opened this one, when it has no parent
@@ -125,7 +126,7 @@ begin
     before, after);
   return null;
 end $$;
-create or replace trigger noted after insert or update or delete on agents for each row execute function noted('agent', '{changed,said,native,steps,memory,opener}');
+create or replace trigger noted after insert or update or delete on agents for each row execute function noted('agent', '{changed,said,native,short,steps,memory,opener}');
 create or replace trigger noted after insert or update or delete on releases for each row execute function noted('release', '{since,live_at}');
 create or replace trigger noted after insert or update or delete on items for each row execute function noted('item', '{id,added}');
 create or replace trigger noted after insert or update or delete on projects for each row execute function noted('project', '{machine}');

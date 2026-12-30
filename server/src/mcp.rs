@@ -9,7 +9,7 @@ const LOST: i64 = 150;
 const OLD: [&str; 3] = ["2025-11-25", "2025-06-18", "2025-03-26"];
 
 fn guide(site: &str) -> String {
-    format!("The owner watches {site} to see who does what in every project. Call `now` with one plain line when you start, when your work changes and when you finish or get stuck. That is all most agents need. Threads and who started them are recorded without you.")
+    format!("The owner watches {site} to see who does what in every project. Call `now` with one plain line, and the same in a few words, when you start, when your work changes and when you finish or get stuck. That is all most agents need. Threads and who started them are recorded without you.")
 }
 
 /// Kept short on purpose: every agent carries these in its context.
@@ -20,8 +20,9 @@ fn tools(machines: &[String]) -> Value {
         {
             "name": "now",
             "description": "Tell the owner in one plain line what you are doing. Replaces your last line. Call at the start, on a change, and at the end or when stuck. Not from subagents inside your own process.",
-            "inputSchema": {"type": "object", "additionalProperties": false, "required": ["text"], "properties": {
+            "inputSchema": {"type": "object", "additionalProperties": false, "required": ["text", "short"], "properties": {
                 "text": {"type": "string", "description": "Up to 160 characters, no jargon"},
+                "short": {"type": "string", "description": "The same in 2 to 4 words, for a small card: Cutting dive clips"},
                 "state": {"enum": ["working", "blocked", "done"], "description": "blocked = you need the owner"},
                 "detail": {"type": "string", "description": "Optional: what is found, open or decided"},
                 "issues": {"type": "array", "items": int},

@@ -125,7 +125,10 @@ try:
         dict(id='kid', title='Ball parks', parent='boss', state='working', began=t-60, started=t-60, changed=t)])
     watch('pc', env='e2', threads=[dict(id='rig', title='Rig', parent='boss', state='working', began=t-60, started=t-60, changed=t)])
     is_(tool('now', agent='kid', text='Tracing   light\nin the park', state='blocked', issues=[86], on='air', detail='Two lamps left')[1], False)
+    tool('now', agent='boss', text='Combining v11', short='Combining   v11 and a few words too many for a small card')
+    tool('now', agent='boss', text='Combining v11')
     s = state()
+    assert next(a for a in s['agents'] if a['id'] == 'boss')['short'].startswith('Combining v11 and')     # the same line again keeps it
     kid = next(a for a in s['agents'] if a['id'] == 'kid')
     is_([kid[k] for k in ('machine', 'uses', 'now', 'flag', 'issues', 'detail', 'title', 'parent')],
         ['mini', 'air', 'Tracing light in the park', 'blocked', [86], 'Two lamps left', 'Ball parks', 'boss'])

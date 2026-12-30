@@ -7,7 +7,7 @@
 - Keep the page calm: one row of filters, one menu, Agents and Releases as the only two views. On a wide screen the views and the computers stand in the line with the name. Projects are switched in the panel on the left.
 - A redraw changes only what differs (`put`, `match`). Never swap whole parts: Safari then jumps to the top. `tests/safari` checks it in Safari's own engine on a Mac, because Chrome does not do that.
 - Whatever is still loading shows its outline (`outline`, `bone` in `web/app.js`), never a word or a wheel. `tests/look … --slow all` and `--slow log` show it.
-- The tree from left to right has two sizes: with details, and without them only title and status on small cards. New facts go into the details.
+- The tree from left to right has two sizes: with details, and small cards that show the status and either the title of the chat or what the agent is doing in a few words. New facts go into the details.
 - The lines of the tree are one picture under the cards (`wires` in `web/app.js`), measured after every redraw. Whatever moves a card has to be seen by it: `--taps` checks that each line still ends at its card. Green leads to somebody at work, red to somebody stuck, orange to somebody nobody hears from. The colours mean nothing else there.
 - The ring around a dot is how full an agent's memory is, up to where it sums it up, which is far below the size T3 names. The bars are its steps in every ten minutes of three hours. Neither goes into the log.
 - The page scrolls as one. No frame with panes that scroll by themselves: Safari on a phone moves the frame instead and nothing scrolls any more. Only the tree from left to right scrolls sideways. `--taps` checks both.

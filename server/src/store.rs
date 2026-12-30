@@ -260,10 +260,10 @@ impl Store {
         tx.execute("insert into agents (id, machine, state, project, began) select $1, $2, 'working', $3, now() where not exists (select 1 from agents where id = $1)", &[&id, &machine, &project]).await?;
         by(&tx, &tx.query_one("select 'A' || n from agents where id = $1", &[&id]).await?.get::<_, String>(0)).await?;
         let n: i32 = tx.query_one(
-            "update agents set now = $2, detail = $3, flag = $4, uses = (select id from machines where id = $5 and id <> agents.machine),
+            "update agents set now = $2, short = case when now = $2 then coalesce($8, short) else $8 end, detail = $3, flag = $4, uses = (select id from machines where id = $5 and id <> agents.machine),
                issues = case when $6::int[] = '{}' then issues else $6 end, said = now(), project = coalesce(project, $7)
              where id = $1 returning n",
-            &[&id, &text, &detail, &flag, &a["on"].as_str(), &issues, &project],
+            &[&id, &text, &detail, &flag, &a["on"].as_str(), &issues, &project, &line(&a["short"], 40)],
         ).await?.get(0);
         // Several agents may each be in charge of something. Whoever takes a thing over takes it from the one before.
         let leads = match &a["coordinator"] {

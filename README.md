@@ -24,7 +24,7 @@ Most of it nobody has to report. `coord.py` reads T3's own database on each comp
 
 What cannot be seen from outside, agents say themselves through three tools:
 
-- `now`: one line on what it is doing, whether it is stuck, and what it is in charge of (`coordinator: "releases"`). Several agents can each be in charge of something. Whoever takes a thing over takes it from the one before.
+- `now`: one line on what it is doing, the same in two to four words for the small cards, whether it is stuck, and what it is in charge of (`coordinator: "releases"`). Several agents can each be in charge of something. Whoever takes a thing over takes it from the one before.
 - `release`: plans what goes into a release, adds a note, moves it on.
 - `board`: the page as text, or everything about one agent (`A12`) or release (`v54`), or all that happened (`log`).
 

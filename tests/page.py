@@ -5,7 +5,7 @@
 
 Without a state it is a made-up busy evening: a stuck agent, checks running, a computer that went quiet.
 HASH is what is looked at: orchard, orchard/releases, all. KEY is what is unfolded: A3, v53, history.
---keep sets what the reader chose before: finished=0, 3 or 24, subagents=0, across=1, details=0, side=open or shut.
+--keep sets what the reader chose before: finished=0, 3 or 24, subagents=0, across=1, details=0, doing=1, side=open or shut.
 --slow shows the page while the server has not answered yet, for everything or for what happened.
 """
 import json
@@ -23,12 +23,12 @@ def evening():
         return dict(n=n, id=f'thread-{n:04}', project=project, machine=machine, title=title, native=False, model=model, state=state, issues=[], parent=parent and f'thread-{parent:04}',
                     began=t - ago*60, started=t - ago*60 - 900, changed=t - 20 if state == 'working' else t - ago*60, **{'said': t - 200, **more})
     agents = [
-        agent(5, 'mini', 'Next release', leads='releases', now='Putting v55 together: both maps are in, waiting for the harvest clips', detail='Next: merge A4, run the release checks on the laptop, publish.\nv56 gets the new music.', ago=175),
-        agent(3, 'mini', 'Maps: open the hill farm and the river orchard', parent=5, now='Tracing the light of both maps', uses='pc', ago=172) | dict(issues=[15, 86]),
-        agent(4, 'mini', 'Harvest animations: ladders, baskets and the last hand-made moves', parent=5, flag='blocked', now='Two basket clips fit equally well. Which one should stay?', uses='pc', ago=96) | dict(issues=[102]),
+        agent(5, 'mini', 'Next release', leads='releases', short='Putting v55 together', now='Putting v55 together: both maps are in, waiting for the harvest clips', detail='Next: merge A4, run the release checks on the laptop, publish.\nv56 gets the new music.', ago=175),
+        agent(3, 'mini', 'Maps: open the hill farm and the river orchard', parent=5, short='Tracing the light', now='Tracing the light of both maps', uses='pc', ago=172) | dict(issues=[15, 86]),
+        agent(4, 'mini', 'Harvest animations: ladders, baskets and the last hand-made moves', parent=5, flag='blocked', short='Which basket clip?', now='Two basket clips fit equally well. Which one should stay?', uses='pc', ago=96) | dict(issues=[102]),
         agent(12, 'mini', 'Fresh eyes on thirteen pictures', parent=3, model='claude-haiku-5-5', now=None, ago=3) | dict(native=True),
         agent(13, 'mini', 'Look up how old barns were built', parent=3, model='claude-haiku-5-5', state='idle', now=None, ago=50) | dict(native=True),
-        agent(1, 'mini', 'Sound and music', leads='sound', now='Listening to the rain on three kinds of roof', ago=60) | dict(issues=[61]),
+        agent(1, 'mini', 'Sound and music', leads='sound', short='Recording rain', now='Listening to the rain on three kinds of roof', ago=60) | dict(issues=[61]),
         agent(21, 'air', 'Record footsteps on gravel', parent=1, now='Take 4 of 6', ago=9),
         agent(2, 'mini', 'How trees grow over a season', model='gpt-6.3-astra', now=None, ago=33),
         agent(8, 'mini', 'Main menu and settings', parent=5, state='idle', flag='done', now='Done: the menu works on all sizes', ago=140),
@@ -36,7 +36,7 @@ def evening():
             ['Shadows under the ladders', 'Look at last night\'s film', 'Baskets that fit on the cart', 'Read what the checks said', 'Names for the new maps'])],
         agent(70, 'mini', 'Old draft of the river', parent=3, state='idle', now=None, ago=600, closed=t - 30000, how='deleted'),
         agent(10, 'mini', 'Research: how orchards are watered', model='gpt-6.3-astra', state='idle', ago=300),
-        agent(20, 'air', 'Release checks', parent=5, now='Cameras and maps passed, animations running', ago=4),
+        agent(20, 'air', 'Release checks', parent=5, short='Running the checks', now='Cameras and maps passed, animations running', ago=4),
         agent(30, 'pc', 'Cut the ladder clip', parent=4, model='gpt-6.3-astra', now='Solving take 3 of 7', ago=22),
         agent(31, 'pc', 'Bake the light of the hill farm', parent=3, state='failed', now='Blender ran out of memory', ago=12),
         agent(40, 'mini', 'Front page for the weekend', project='gazette', now='Writing three headlines to choose from', ago=6),
