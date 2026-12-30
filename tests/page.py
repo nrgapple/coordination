@@ -80,8 +80,11 @@ def evening():
                   dict(project='orchard', name='feat/rain-on-the-roof', ahead=5, behind=12, since=t - 90000, last=t - 40000, issues=[], loose=0, agent=1),
                   dict(project='orchard', name='try/snow', ahead=0, behind=3, issues=[], loose=12, agent=2),
                   dict(project='orchard', name='feat/well-31', ahead=2, behind=260, since=t - 150000, last=t - 20000, issues=[31], title='The old well can be used', loose=0),
-                  dict(project='orchard', name='feat/scarecrow', ahead=1, behind=4, since=t - 9000, last=t - 9000, issues=[], loose=0),
+                  dict(project='orchard', name='feat/scarecrow', ahead=1, behind=4, since=t - 9000, last=t - 9000, issues=[], says='A scarecrow that turns with the wind', loose=0),
                   dict(project='orchard', name='keep/well-31', ahead=1, behind=270, since=t - 160000, last=t - 30000, issues=[31], title='The old well can be used', loose=0),
+                  dict(project='orchard', name='feat/harvest-102', ahead=7, behind=2, since=t - 9000, last=t - 600, issues=[102], title='Harvest animations: ladders, baskets and the last hand-made moves', loose=0, agent=4),
+                  dict(project='orchard', name='keep/radio-48', ahead=1, behind=9, since=t - 90000, last=t - 80000, issues=[48], title='The radio says what the weather will be', loose=0),
+                  dict(project='orchard', name='keep/gate-9', ahead=2, behind=9, since=t - 90000, last=t - 80000, issues=[9], title='The gate squeaks', loose=0, closed=True),
                   dict(project='orchard', name='keep/dog-60', ahead=1, behind=9, since=t - 7000, last=t - 7000, issues=[60], title='The dog looks where it is going before it runs', loose=0),
                   dict(project='orchard', name='try/kites', ahead=0, behind=30, issues=[], loose=2),
                   *(dict(project='orchard', name=f'feat/{name}', ahead=n, behind=300 + 90 * n, since=t - 86400 * (5 + n), last=t - 86400 * (3 + n), issues=[], loose=0) for n, name in enumerate(['geese', 'cider-press', 'fences-2', 'a-very-long-name-of-something-that-nobody-remembers'], 1))])
@@ -144,8 +147,8 @@ const nudging = (url, how) => {{   // as the server does it
   const all = FIXTURE.nudges ||= [], body = how.body && JSON.parse(how.body); NUDGED.push([how.method, url, how.body].filter(Boolean).join(" "))
   if (how.method === "DELETE") return new Response(null, {{status: all[0]?.heard ? 409 : (all.length = 0, 204)}})
   if (body.seen) {{ all.length = 0; return new Response(null, {{status: 204}}) }}
-  if (body.picked) {{ all.push({{id: 7, project: body.project, older: 0, picked: true, made: FIXTURE.now, about: body.picked.map(p => ({{issue: p.issue, title: p.title || p.branch || ""}}))}}); return new Response('{{"id": 7}}') }}
-  all.push({{id: 7, project: body.project, older: body.older, general: !!body.working, made: FIXTURE.now, about: FIXTURE.branches.filter(b => [...body.branches, ...body.working || []].includes(b.name)).map(b => ({{name: b.name, issue: b.issues[0], title: b.title, ahead: b.ahead}}))}})
+  const some = (body.picked || []).map(p => ({{issue: p.issue, title: p.title || p.branch || ""}})), names = [...body.branches || [], ...body.working || []]
+  all.push({{id: 7, project: body.project, older: 0, general: !!body.working, made: FIXTURE.now, about: [...some, ...FIXTURE.branches.filter(b => names.includes(b.name)).map(b => ({{name: b.name, issue: b.issues[0], title: b.title, ahead: b.ahead}}))]}})
   return new Response('{{"id": 7}}')
 }}
 fetch = async (url, how) => url.includes("/api/nudge") ? nudging(url, how) : url.startsWith("/i/") ? new Response(PICTURES[url.slice(3)]) : url.includes("/api/share") ? new Response(how.method === "DELETE" ? (FIXTURE.shares = [], null) : (FIXTURE.shares.push({{project: JSON.parse(how.body).project, until: FIXTURE.now + 86400}}), '{{"path": "/s/0123456789abcdef0123456789abcdef01234567"}}'), {{status: how.method === "DELETE" ? 204 : 200}}) : {json.dumps(slow)} && ({json.dumps(slow)} === "all" || url.includes("/api/log")) ? new Promise(() => {{}}) : new Response(JSON.stringify(url.includes("/api/log") ? LOG : FIXTURE), {{headers: {{etag: "x"}}}})

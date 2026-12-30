@@ -18,7 +18,7 @@ for (const where of ["#orchard", "#orchard/releases", "#all"]) {
 }
 // A nudge brings a notice on top and taking it back removes it. Neither moves what was tapped.
 location.hash = "#orchard/releases"; await new Promise(r => setTimeout(r, 50))
-for (const kind of ["nudge all", "nudge"]) {
+for (const kind of ["nudge all"]) {
   const find = key => document.querySelector(`[data-key="${key}"]`), at = e => Math.round(e.getBoundingClientRect().top), b = find(kind)
   b.scrollIntoView({ block: "center" }); await wait()
   const from = at(b); b.click(); await wait(); await look_up(); await wait()

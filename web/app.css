@@ -415,10 +415,12 @@ progress::-moz-progress-bar { background: var(--tone) }
 .current { display: grid; grid-template-columns: minmax(0, 1fr); gap: .7rem; align-content: start }
 .current > * + .release { border-top: 1px solid var(--line); padding-top: .7rem }
 
-/* Work on branches that is in no release. The line under each compares how much it is. */
-.apart h2 { font-size: 1.02rem; letter-spacing: -.015em }
+/* What is in no release. */
+.apart { position: relative }
+.apart > button { position: absolute; top: .7rem; right: 0; display: flex; align-items: center; gap: .35rem; min-height: 2.2rem }
+.apart > button .icon { color: var(--lead) }
+section.release h2 { font-size: 1.02rem; letter-spacing: -.015em }
 .apart h2 + .tally { margin-top: -.3rem }
-.apart h3 { font-size: .9rem; font-weight: 600 }
 /* One place for the question and what becomes of it. */
 .nudge { display: flex; align-items: center; gap: .65rem; width: 100%; min-height: 3.4rem; margin: .3rem 0 .5rem; padding: .5rem .5rem .5rem .7rem; text-align: left; white-space: normal; border: 1px solid color-mix(in srgb, var(--lead) 45%, var(--line)); border-radius: 11px; background: var(--lead-tint) }
 .nudge > .icon { font-size: 1.3rem; color: var(--lead) }
@@ -436,13 +438,8 @@ div.nudge { background: none }
 .nudge:disabled :is(b, .icon) { color: var(--muted) }
 .nudge:disabled .act { display: none }
 .nudge .act:has(.icon) { min-width: 2.75rem; padding: 0; font-size: 1.1rem; color: var(--muted); background: none; border-color: transparent }
-.much { position: absolute; left: 0; bottom: -1px; width: 100%; height: 2px }
-.much rect { fill: var(--orange) }
-.older .unfold { font-size: .9rem; font-weight: 600; color: var(--ink) }
-.left .tally, .older .tally { padding-bottom: .35rem }
-.apart .tally { overflow-wrap: anywhere }
-.older { border-top: 1px solid var(--line); margin-bottom: -.5rem }
-.left + .older { margin-top: -.4rem }
+.older .unfold { min-height: 2.2rem; font-size: .875rem; white-space: normal; text-align: left }
+.apart > * + .older { border-top: 1px solid var(--line) }
 .history h2 { font-size: 1.02rem; letter-spacing: -.015em; padding: .4rem 0 0 }
 .history h3 { font-size: .78rem; font-weight: 600; color: var(--muted); padding: .7rem 0 .2rem }
 .history ol { border-top: 1px solid var(--line) }

@@ -799,7 +799,27 @@ function standing(i) {
   const how = on ? i.state === "working" ? "In work" : "Planned" : a ? ["Nobody on it ", since(ended(a), "for ")] : "Nobody on it"
   return [missed && [h("b", { class: "late" }, missed), " · "], how]
 }
-const things = (r, items = r.items) => h("ul", { class: "items" }, items.map(i => piece(call(i), i, r.phase !== "live" && !ready(i) && standing(i))))
+// Every piece of work stands once. The branches of what a coming release has are a fact of its row there, what else somebody is on
+// stands with what is in work. The rest is over from something that is live or closed, or it is forgotten.
+let beside = new Map(), busy = [], lost = [], over = []
+function sift(next) {
+  const planned = new Set(next.flatMap(r => r.items).map(call)), went = new Map()
+  for (const r of list) if (r.phase === "live") for (const i of r.items) went.set(i.issue, Math.max(went.get(i.issue) || 0, r.tested || r.live_at || r.since))
+  beside = new Map(); busy = []; lost = []; over = []
+  const mine = (state.branches || []).filter(b => b.project === pick), at = b => { const a = b.agent && state.agents.find(a => a.n === b.agent); return a && awake(a) }
+  for (const [key, of] of Map.groupBy(mine, b => b.issues[0] ? `#${b.issues[0]}` : b.name)) {
+    const b = of.find(at) || of[0], sum = what => of.reduce((n, b) => n + (b[what] || 0), 0)
+    const g = { key, names: of.map(b => b.name), issue: b.issues[0], title: b.title || plainly(b), agent: b.agent, state: at(b) ? "working" : "planned", ahead: sum("ahead"), loose: sum("loose"), last: Math.max(...of.map(b => b.last || 0)) }
+    if (planned.has(key)) beside.set(key, g)
+    else (at(b) ? busy : b.closed || g.issue && went.get(g.issue) >= g.last ? over : lost).push(g)
+  }
+  lost.sort((a, b) => b.last - a.last)
+}
+const amount = g => g.ahead ? [count(g.ahead, "commit"), g.last < now() - 3600 && [", ", since(g.last, g.ahead > 1 ? "the last " : "", " ago")]] : g.loose > 0 && `${count(g.loose, "file")} changed, no commit yet`
+const line = (i, g = beside.get(call(i))) => ready(i) ? g?.ahead > 0 && `${count(g.ahead, "more commit")} not in it yet` : [standing(i), g && amount(g) && [" · ", amount(g)]]
+const rows = (r, items) => items.map(i => piece(call(i), i, r.phase !== "live" && line(i)))
+const things = (r, items = r.items) => h("ul", { class: "items" }, rows(r, items))
+const apart = (some, line) => some.map(g => piece(g.key, g, line(g), { title: g.names.join(", ") }))
 // What keeps missing releases, picked with one tap.
 function stalled(next) {
   const keys = next.flatMap(r => r.items).filter(i => !ready(i) && i.missed?.length > 1).map(call), all = keys.every(k => picked.has(k))
@@ -808,7 +828,7 @@ function stalled(next) {
 }
 // What can be done with the picked ones. After asking, what became of the question.
 function drawPicked() {
-  const some = [...picked], n = asked && !some.length && nudges().find(n => n.picked)
+  const some = [...picked], n = asked && !some.length && nudges().find(n => !n.general)
   document.body.toggleAttribute("data-picking", half === "releases" && Boolean(some.length || n))
   const x = close => h("button", { class: "bare", "data-key": "unpick", "aria-label": close, title: close, onclick: () => { picked.clear(); asked = false; drawReleases() } }, icon("x"))
   const [title, text, sign, here = text] = n ? nudged(n) : []
@@ -820,7 +840,7 @@ function drawPicked() {
 async function ask(some) {
   if (nudges().some(n => !n.answer)) return say("The last question has no answer yet")
   const all = some.map(k => pieces.get(k)), was = state.nudges
-  state.nudges = [{ id: 0, project: pick, picked: true, older: 0, made: now(), about: all }]; tapped = performance.now(); picked.clear(); asked = true; draw()
+  state.nudges = [{ id: 0, project: pick, older: 0, made: now(), about: all }]; tapped = performance.now(); picked.clear(); asked = true; draw()
   const body = { project: pick, picked: all.map(p => p.issue ? { issue: p.issue } : p.branch ? { branch: p.branch.name } : { title: p.title }) }
   if (!(await tell("POST", "/api/nudge", body)).ok) { state.nudges = was; asked = false; some.forEach(k => picked.add(k)); draw(); return say("The server did not answer. Nobody has been asked") }
   look_up()
@@ -877,8 +897,8 @@ function usually(lives) {
 
 function coming(r, i) {
   const at = r.phase === "failed" ? 2 : r.phase === "deploying" ? 4 : STEPS.findIndex(([p]) => p === r.phase)
-  const sure = r.items.filter(i => !i.found), more = r.items.filter(i => i.found)     // found: nobody promised it for this one
-  const most = usual(), done = sure.filter(ready), first = [...sure.filter(i => !ready(i)), ...more].sort((a, b) => !!a.found - !!b.found || (b.missed?.length || 0) - (a.missed?.length || 0))
+  const sure = r.items.filter(i => !i.found), found = r.items.filter(i => i.found), work = found.length + (i ? 0 : busy.length)     // found: nobody promised it for this one
+  const most = usual(), done = sure.filter(ready), first = [...sure.filter(i => !ready(i)), ...found].sort((a, b) => !!a.found - !!b.found || (b.missed?.length || 0) - (a.missed?.length || 0))
   const bar = r.phase === "testing" && most > 0 && h("progress", { max: Math.round(most), value: Math.min(Math.round(now() - r.since), Math.round(most)), "data-since": r.since, "aria-label": "Checks" })
   return release(r, i === 0, () => [
     h("ol", { class: "steps" }, STEPS.map(([, label], i) => h("li", { class: i < at ? "past" : i === at ? "here" : null, "aria-current": i === at && "step" }, i === 4 && r.phase === "deploying" ? "Deploying" : label))),
@@ -886,7 +906,7 @@ function coming(r, i) {
     r.note && h("p", { class: "note" }, r.note),
     sure.length ? [h("p", { class: "tally" }, h("span", null, `${done.length} of ${count(sure.length, "change")} ready`), i === 0 && !kept.get("picks") && h("span", null, "Tap to pick")),
       things(r, [...first.filter(i => !i.found), ...done])] : h("p", { class: "empty" }, "Nothing is in it yet."),
-    more.length > 0 && [h("p", { class: "tally" }, `${count(more.length, "more is", "more are")} in work, for this release or a later one`), things(r, first.filter(i => i.found))],
+    work > 0 && [h("p", { class: "tally" }, `${count(work, "more is", "more are")} in work, for this release or a later one`), h("ul", { class: "items" }, rows(r, first.filter(i => i.found)), !i && atWork())],
     r.phase !== "planned" && spentOn(r)])
 }
 
@@ -901,10 +921,9 @@ function past(r) {
       h("p", { class: "facts" }, r.sha && `commit ${r.sha}`), timeline(r.project, key)))
 }
 
-// Work that is in no release: branches with commits that neither main nor the next release has. First those that somebody is on,
-// the longest on top. Then those that were left in the last half day, which are easily forgotten. The rest is one line until it
-// is opened, with what is left over of issues that are merged or live.
+// Work that is on a branch, with commits that neither main nor the next release has.
 const plainly = b => {
+  if (b.says) return b.says     // what its last commit says
   const name = b.name.split("/").at(-1).replace(/[-_]+\d+$/, "").replace(/[-_]+/g, " ")
   return name[0].toUpperCase() + name.slice(1)
 }
@@ -913,7 +932,7 @@ const plainly = b => {
 // on top until it is put away.
 const chief = key => state.agents.find(a => a.project === key && /release/i.test(a.leads || ""))      // as in nudge.rs
 const nudges = () => (state.nudges || []).filter(n => !pick || n.project === pick)
-const question = (general, picked) => general ? "What is coming, and when?" : picked ? "How does it stand, will it be done, and when?" : "Why, will it be done, and when?"
+const question = general => general ? "What is coming, and when?" : "How does it stand, will it be done, and when?"
 function nudged(n) {
   const a = chief(n.project)
   const all = [...new Set(n.about.map(b => b.issue ? `#${b.issue}` : `“${b.title || plainly(b)}”`))], about = n.general ? "everything not released yet" : all.length > 2 ? `${all.slice(0, 2).join(", ")} and ${all.length - 2} more` : all.join(" and ")
@@ -921,30 +940,32 @@ function nudged(n) {
   if (n.heard) return ["The coordinator was nudged", [since(n.heard, "", " ago"), ` about ${about}. No answer yet`], "check", [since(n.heard, "", " ago"), ". No answer yet"]]
   if (!a) return ["Nudge for the coordinator", "Nobody is in charge of the releases. Whoever takes them over hears it", "clock"]
   const hears = `Goes out ${look(a) === "working" ? "with its next report" : "when it is at work again"}`
-  return ["Nudge for the coordinator", `About ${about}: ${question(n.general, n.picked)} ${hears}`, "clock", hears]
+  return ["Nudge for the coordinator", `About ${about}: ${question(n.general)} ${hears}`, "clock", hears]
 }
 const act = (n, where = "") => n.heard ? h("button", { class: "act", "data-key": `away ${n.id}${where}`, "aria-label": "Put away", title: "Put away", onclick: () => away(n) }, icon("x"))
   : h("button", { class: "act", "data-key": `undo ${n.id}${where}`, disabled: !n.id, onclick: () => unnudge(n) }, "Undo")
 // The button says what it asks. Once tapped it stays where it is and says what became of it.
-function asking(general, left, live, older) {
-  const n = nudges()[0], mine = n && !n.picked && !!n.general === general
-  if (guest || !mine && !chief(pick)) return
-  if (mine) {
+function asking() {
+  const n = nudges()[0]
+  if (guest || !n?.general && !chief(pick)) return
+  if (n?.general) {
     const [title, text, sign, here = text] = nudged(n)
-    return h("div", { class: "nudge", role: "status", "data-key": general ? "asked all" : "asked", "data-sign": sign }, icon(sign), h("span", null, h("b", null, title), h("small", null, here)), act(n, " here"))
+    return h("div", { class: "nudge", role: "status", "data-key": "asked all", "data-sign": sign }, icon(sign), h("span", null, h("b", null, title), h("small", null, here)), act(n, " here"))
   }
   const busy = n && !n.answer
-  return h("button", { class: "nudge", "data-key": general ? "nudge all" : "nudge", disabled: busy, onclick: () => nudge(general, left, live, older) }, icon("bell"),
+  return h("button", { class: "nudge", "data-key": "nudge all", disabled: busy, onclick: nudge }, icon("bell"),
     h("span", null, h("b", null, "Ask the coordinator"),
-      h("small", null, busy ? "After the other question is answered" : question(general))), h("i", { class: "act" }, "Nudge"))
+      h("small", null, busy ? "After the other question is answered" : question(true))), h("i", { class: "act" }, "Nudge"))
 }
 const tell = (method, path, body) => fetch(path, { method, ...(body && { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }) }).catch(() => ({}))
 let tapped = 0
-async function nudge(general, left, live, older) {
+// What is not ready of the coming releases.
+const unfinished = () => state.releases.filter(r => r.project === pick && r.phase !== "live").flatMap(r => r.items).filter(i => !ready(i))
+async function nudge() {
   // Shown at once. The server's own word replaces it.
-  const was = state.nudges, names = list => list.map(b => b.name)
-  state.nudges = [{ id: 0, project: pick, general, older, made: now(), about: [...live, ...left].map(b => ({ name: b.name, issue: b.issues[0], title: b.title })) }]; tapped = performance.now(); draw()
-  if (!(await tell("POST", "/api/nudge", { project: pick, branches: names(left), ...(general && { working: names(live) }), older })).ok) { state.nudges = was; draw(); return say("The server did not answer. Nobody has been nudged") }
+  const was = state.nudges, names = some => some.flatMap(g => g.names), items = unfinished()
+  state.nudges = [{ id: 0, project: pick, general: true, older: 0, made: now(), about: [...items, ...busy, ...lost] }]; tapped = performance.now(); draw()
+  if (!(await tell("POST", "/api/nudge", { project: pick, picked: items.map(i => i.issue ? { issue: i.issue } : { title: i.title }), working: names(busy), branches: names(lost) })).ok) { state.nudges = was; draw(); return say("The server did not answer. Nobody has been nudged") }
   look_up()
 }
 async function unnudge(n) {
@@ -957,43 +978,30 @@ async function away(n) {
   if (!(await tell("POST", "/api/nudge", { seen: n.id })).ok) return say("The server did not answer")
   look_up()
 }
-function branches(next) {
-  const all = (state.branches || []).filter(b => b.project === pick), by = b => state.agents.find(a => a.n === b.agent)
-  const over = {}     // when an issue went live or was merged. A branch that has moved since is no leftover
-  for (const r of list) for (const i of r.items) if (i.issue && (r.phase === "live" || i.state === "merged")) over[i.issue] = Math.max(over[i.issue] || 0, r.phase === "live" ? r.live_at || r.since : now())
-  const rank = b => by(b) && awake(by(b)) ? 0 : b.last > now() - 12 * 3600 && b.last > (over[b.issues[0]] || 0) ? 1 : 2, [live, left, old] = [0, 1, 2].map(r => all.filter(b => rank(b) === r))
-  if (!all.length) return
-  const open = opened.has("branches"), fresh = [...live, ...left], sum = fresh.reduce((n, b) => n + b.ahead, 0), most = Math.max(1, ...live.map(b => b.ahead))
-  const row = (b, line, more) => piece(b.issues[0] ? `#${b.issues[0]}` : b.name, { issue: b.issues[0], title: b.title || plainly(b), agent: b.agent, state: b.agent ? "working" : "planned" }, line, more)
-  const short = some => h("ul", { class: "items" }, [...Map.groupBy(some, b => b.issues[0] ?? b.name).values()].map(of => {   // one line for each issue
-    const b = of[0], sum = of.reduce((n, b) => n + b.ahead, 0)
-    const on = b.issues[0] && list.filter(r => r.phase !== "live").flatMap(r => r.items).find(i => i.issue === b.issues[0] && i.state === "working")?.agent     // on another branch
-    return row(b, [sum ? [count(sum, "commit"), ", ", since(Math.max(...of.map(b => b.last || 0)), "", " ago")] : `${count(b.loose, "file")} not committed`, on && `. A${on} works on this issue elsewhere`], { title: of.map(b => b.name).join(", ") })
-  }))
-  return h("section", { class: "release apart", "data-key": "apart" },
-    h("h2", null, "Not in a release yet"),
-    fresh.length > 0 && h("p", { class: "tally" }, `${count(sum, "commit")} on ${count(fresh.length, "branch", "branches")}, neither live nor in ${next ? `v${next.version}` : "a release"}`),
-    asking(true, left, live, old.length),
-    live.length > 0 && h("h3", null, "Being worked on"),
-    live.length > 0 && h("ul", { class: "items" }, live.sort((a, b) => b.ahead - a.ahead).map(b => row(b,
-      [b.ahead ? [h("b", null, count(b.ahead, "commit")), " ", since(b.since, "in "), b.last < now() - 3600 && [", ", since(b.last, "the last ", " ago")]] : h("b", null, "No commit yet"),
-        b.loose > 0 && `, ${count(b.loose, "file")} not committed`, b.behind > 200 && `, ${b.behind} behind main`],
-      { title: b.name, after: b.ahead > 0 && svg("svg", { "aria-hidden": "true", class: "much" }, svg("rect", { width: `${Math.max(2, b.ahead / most * 100)}%`, height: "100%" })) }))),
-    left.length > 0 && h("div", { class: "left" },
-      h("h3", null, "Left alone"), h("p", { class: "tally" }, "Somebody was on it within the last half day, and nobody is now"), short(left), asking(false, left, [], old.length)),
-    old.length > 0 && h("div", { class: "older" },
-      h("button", { class: "unfold", "aria-expanded": String(open), "data-key": "branches", onclick: () => fold("branches", drawReleases) }, icon("more"), `${count(old.length, "older branch", "older branches")}`),
-      open && h("p", { class: "tally" }, "Left more than half a day ago, or over from issues that are live already"), open && short(old)))
+const atWork = () => apart(busy, g => ["In work", amount(g) && [" · ", amount(g)]])
+function forgotten() {
+  const open = opened.has("branches"), some = lost.slice(0, 5), rest = lost.slice(5)
+  const left = g => [g.ahead ? count(g.ahead, "commit") : `${count(g.loose, "file")} not committed`, g.last > 0 && [", ", since(g.last, "", " ago")]]
+  return lost.length + over.length > 0 && h("section", { class: "release apart", "data-key": "apart" },
+    lost.length > 0 && [h("h2", null, "Forgotten"), !guest && chief(pick) && h("button", { "data-key": "ask why", onclick: () => ask(lost.map(g => g.key)) }, icon("bell"), "Ask why"),
+      h("p", { class: "tally" }, "In no release, and nobody is on it"), h("ul", { class: "items" }, apart(some, left))],
+    rest.length + over.length > 0 && h("div", { class: "older" },
+      h("button", { class: "unfold", "aria-expanded": String(open), "data-key": "branches", onclick: () => fold("branches", drawReleases) }, icon("more"),
+        [rest.length && `${rest.length} more`, over.length && `${over.length} left over from work that is live or closed`].filter(Boolean).join(", ")),
+      open && h("ul", { class: "items" }, apart(rest, left), apart(over, left))))
 }
 
 function drawReleases() {
   list = state.releases.filter(r => r.project === pick)
   gather()
   const next = list.filter(r => r.phase !== "live").sort((a, b) => a.version - b.version)
+  sift(next)
   const [live, ...old] = list.filter(r => r.phase === "live")
   const some = opened.has("history") ? old : old.slice(0, 12)
   put($("releases"),
-    h("div", { class: "current" }, stalled(next), next.map(coming), branches(next[0]),
+    h("div", { class: "current" }, stalled(next), next.map(coming),
+      !next.length && busy.length > 0 && h("section", { class: "release" }, h("h2", null, "In work"), h("ul", { class: "items" }, atWork())),
+      h("div", { "data-key": "question" }, unfinished().length + busy.length + lost.length > 0 && asking()), forgotten(),
       live && release(live, true, () => [live.note && h("p", { class: "note" }, live.note), live.items.length > 0 && things(live), spentOn(live)])),
     old.length > 0 && h("div", { class: "history" }, h("h2", null, "Earlier releases"), usually([live, ...old]),
       [...Map.groupBy(some, r => day(r.live_at || r.since))].map(([name, list]) => [h("h3", null, name), h("ol", null, list.map(past))]),

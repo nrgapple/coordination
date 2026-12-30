@@ -154,7 +154,7 @@ async fn unshare(State(app): Shared, headers: HeaderMap, Query(q): Query<HashMap
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 
-/// Asks why these branches are left alone, or with "working" for an update on those and all the others, or with "picked" about pieces of either kind, or puts away what was heard ("seen"). Only the page itself can, as with links.
+/// Asks about "picked" pieces of work or "branches" that nobody is on, or with "working" for an update on all of these, or puts away what was heard ("seen"). Only the page itself can, as with links.
 async fn nudge(State(app): Shared, headers: HeaderMap, Json(body): Json<Value>) -> Result<Response, Down> {
     if !signed_in(&app, &headers).await? {
         return Ok(StatusCode::UNAUTHORIZED.into_response());

@@ -190,7 +190,7 @@ impl Store {
         let branches: serde_json::Map<String, Value> = seen["branches"].as_object().into_iter().flatten().take(60).filter_map(|(key, list)| {
             let list = list.as_array()?.iter().take(60).filter_map(|b| {
                 let many = |k: &str| b[k].as_i64().unwrap_or(0).clamp(0, 1_000_000);
-                Some(json!({"name": line(&b["name"], 120)?, "ahead": many("ahead"), "behind": many("behind"), "loose": many("loose"), "since": b["since"].as_i64(), "last": b["last"].as_i64(),
+                Some(json!({"name": line(&b["name"], 120)?, "ahead": many("ahead"), "behind": many("behind"), "loose": many("loose"), "since": b["since"].as_i64(), "last": b["last"].as_i64(), "says": line(&b["says"], 120),
                     "issues": numbers(&b["issues"]).into_iter().take(5).collect::<Vec<_>>(), "who": b["who"].as_str().filter(|w| w.len() < 400)}))
             }).collect::<Vec<_>>();
             Some((slug(&json!(key))?, json!(list)))

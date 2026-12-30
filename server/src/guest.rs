@@ -43,7 +43,7 @@ pub fn state(all: &Value, project: &Value, until: i64) -> Value {
         out
     }).collect();
     let branches: Vec<_> = list(&all["branches"]).filter(|b| &b["project"] == key).map(|b| {
-        let mut out = only(b, &["project", "name", "ahead", "behind", "since", "last", "issues", "title", "loose", "agent"]);
+        let mut out = only(b, &["project", "name", "ahead", "behind", "since", "last", "issues", "title", "loose", "agent", "closed", "says"]);
         if !ours().any(|a| a["n"] == b["agent"]) {
             out.remove("agent");
         }

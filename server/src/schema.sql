@@ -97,7 +97,7 @@ alter table machines add column if not exists branches jsonb not null default '{
 
 -- Who has been told that two agents (one < two) change the same files: the two themselves, and whoever puts their work together.
 create table if not exists heard (agent int not null references agents on delete cascade, one int not null, two int not null, at timestamptz not null default now(), primary key (agent, one, two));
--- The owner asks whoever is in charge of the releases why work is left alone, see nudge.rs.
+-- The owner asks whoever is in charge of the releases about work that is not done, see nudge.rs.
 create table if not exists nudges (
   id       bigint generated always as identity primary key,
   project  text not null references projects,
@@ -110,8 +110,8 @@ create table if not exists nudges (
   answered timestamptz,
   gone     timestamptz                                  -- when the owner put it away
 );
-alter table nudges add column if not exists general boolean not null default false;    -- about everything that is not released yet, not only what is left alone
-alter table nudges add column if not exists picked boolean not null default false;     -- about pieces the owner picked
+alter table nudges add column if not exists general boolean not null default false;    -- about everything that is not released yet, not only the pieces that were picked
+alter table nudges drop column if exists picked;
 
 -- Everything that ever changed on the board, by itself through the triggers below. Nothing is taken out of it:
 -- what is removed from the board stays here with what it was, when, and by whom.

@@ -495,7 +495,7 @@ class Branches(Checkouts):
             said = [int(n) for n in re.findall(r'(?<![\w.])(?<!\d-)([1-9]\d{0,4})(?![\w.]|-\d)', name)]     # a date is none
             told = [n for _, _, what in own for n in named(what)]
             return own, dict(name=name, ahead=len(own), behind=behind, since=min((made for made, _, _ in own), default=None), last=max((at for _, at, _ in own), default=None),
-                             issues=list(dict.fromkeys(said + sorted(told, key=told.count, reverse=True)))[:5], loose=loose, who=id or last.get(('in', tree)) or last.get(('on', name)))
+                             issues=list(dict.fromkeys(said + sorted(told, key=told.count, reverse=True)))[:5], loose=loose, **(dict(says=own[0][2][:120]) if own and not (said or told) else {}), who=id or last.get(('in', tree)) or last.get(('on', name)))
         with ThreadPoolExecutor(2) as pool:
             found = list(pool.map(of, places.items()))
         # What another one has too counts only there. A commit that was moved keeps when it was made and what it says.

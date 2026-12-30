@@ -13,7 +13,7 @@ setTimeout(() => (async () => {
     location.hash = "all"; await wait(40); out.stays = q("#name").textContent + " " + all(".group").length; location.hash = "gazette"; await wait(40); out.stays += " " + q("#name").textContent
     Object.defineProperty(navigator, "clipboard", { value: { writeText: async t => { copied.push(t) } }, configurable: true })
     await go("#A4 > .card > .pill"); await go('[data-key="A5"]'); await wait(50); out.log = all("#A5 .more .log li").length; out.ids = all(".ids").length; out.by = q("#A5 .more .facts:last-of-type").textContent.split(",")[0]
-    out.links = all("#page a[href^=http]").length; location.hash = "orchard/releases"; await wait(40); out.releases = !!q("#releases").offsetParent + " " + all(".release").length + " " + !!q('[data-key="nudge"]')
+    out.links = all("#page a[href^=http]").length; location.hash = "orchard/releases"; await wait(40); out.releases = !!q("#releases").offsetParent + " " + all(".release").length + " " + !!q('[data-key="nudge all"], [data-key="ask why"]')
     await go('[data-key="pick stalled"]'); await go('[data-key="copy picked"]'); out.picks = [q("#picked").innerText.replace(/\s+/g, " "), !!q('[data-key="ask picked"]'), copied.at(-1)]; await go('[data-key="unpick"]')
     out.sideways = document.documentElement.scrollWidth - innerWidth; out.kept = Object.keys(CHOSEN).every(k => k.startsWith("guest ")); out.words = /Gazette|Recipes/.test(document.body.innerText)
     document.body.textContent = "RESULT " + JSON.stringify(out, null, 1) + JSON.stringify(copied) + " END"
@@ -56,10 +56,12 @@ setTimeout(() => (async () => {
   await go('[data-key="A4"]'); await go("#needs button"); out.needsJumps = !!q("#A4 .more")
   location.hash = "orchard/releases"; await wait(40); await go('[data-key="v52"]'); await wait(50); out.history = !!q(".inside .log")
   out.spent = all(".spent").map(e => [e.querySelector("p").textContent, [...e.querySelectorAll("li")].map(l => l.textContent).join(", "), Math.round([...e.querySelectorAll("rect")].reduce((n, r) => n + r.getBoundingClientRect().width, 0) - e.querySelector("svg").getBoundingClientRect().width)].join(" | "))
-  // Work in no release: the longest first, the old ones behind one line.
-  const rows = () => all(".apart > .items > li").map(e => [e.querySelector(".what").textContent, e.querySelector(".who")?.textContent, e.querySelector(".facts").textContent, Math.round(parseFloat(e.querySelector("rect")?.getAttribute("width")))].join(" | "))
-  out.apart = [q(".apart .tally").textContent, ...rows(), ...all(".left li").map(e => e.textContent), q(".older button").textContent, all(".older li").length]
-  await go('[data-key="branches"]'); out.older = all(".older li").map(e => e.textContent); await go('[data-key="branches"]')
+  // Every piece of work once: the branches of what a release has are a fact of its row, what somebody else is on stands with what is in work, and the rest is forgotten.
+  const said = x => all(x).map(e => [e.querySelector(".what p").textContent, e.querySelector(".what .facts")?.textContent, e.querySelector(".who")?.textContent].filter(Boolean).join(" | "))
+  out.work = said('[data-phase=testing] .items li'); out.apart = [...said(".apart > .items > li"), q(".older button").textContent, all(".older li").length]
+  const twice = all(".current .items li").map(e => e.dataset.key); out.twice = twice.filter((k, i) => twice.indexOf(k) !== i)
+  await go('[data-key="branches"]'); out.older = said(".older li")
+  await go('[data-key="branches"]')
   out.found = all(".release .tally").map(e => `${e.textContent}: ${e.nextSibling.children.length}`)
   const parts = () => all(".current > .release").map(r => !!r.querySelector(".items"))
   out.releases = [parts()]; await go('[data-key="fold orchard v55"]'); await go('[data-key="fold orchard v56"]'); await go('[data-key="fold orchard v54"]'); out.releases.push(parts(), CHOSEN.folds)
@@ -118,7 +120,7 @@ setTimeout(() => (async () => {
   const here = () => all(".nudge").map(b => `${b.tagName === "DIV" ? b.dataset.sign : b.disabled ? "off" : "on"}: ${[...b.querySelectorAll("b, small, .act")].map(e => e.textContent || "×").join(", ")}`)
   out.here = [here()]; await tap('[data-key="nudge all"]'); out.here.push(here()); await go('[data-key="undo 7 here"]'); out.hasty = !q('[data-key="undo 7 here"]')
   await wait(650); await tap('[data-key="undo 7 here"]')
-  await tap('[data-key="nudge"]'); out.offers = !!q('[data-key="nudge"]'); await wait(650); await tap('[data-key="undo 7"]'); await tap('[data-key="nudge"]'); await wait(650)
+  await tap('[data-key="ask why"]'); out.here.push(q("#picked").innerText.replace(/\s+/g, " ")); await wait(650); await tap('[data-key="undo 7"]'); await tap('[data-key="nudge all"]'); await wait(650)
   Object.assign(FIXTURE.nudges[0], { agent: 5, heard: FIXTURE.now - 60 }); await tap('[data-key="undo 7"]'); out.late = q("#toast").textContent; out.here.push(here())
   FIXTURE.nudges[0].answer = "Both come with the next one. ".repeat(6); await look_up(); out.here.push(here()); const low = q("#needs .ask").offsetHeight; await tap('[data-key="read 7"]'); out.unfolds = q("#needs .ask").offsetHeight > low || innerWidth > 1200
   await tap('[data-key="away 7"]')

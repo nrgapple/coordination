@@ -372,11 +372,11 @@ try:
         return dict(name=name, ahead=ahead, behind=3, since=1000, last=2000, issues=[], loose=0, who=None) | more
 
     watch(branches=dict(orchard=[branch('feat/lamps-70', 4, issues=[70], who='one'), branch('well', 2)], gazette=[branch('secret-page', 9, who='editor')]))
-    watch('air', branches=dict(orchard=[branch('feat/lamps-70', 6, issues=[70]), branch('well', 3, last=3000), 'nonsense', dict(ahead=1)], nowhere=[]))
+    watch('air', branches=dict(orchard=[branch('feat/lamps-70', 6, issues=[70]), branch('well', 3, last=3000, says='A roof over the well'), 'nonsense', dict(ahead=1)], nowhere=[]))
     found = {(b['project'], b['name']): b for b in state()['branches']}
     is_(set(found), {('orchard', 'feat/lamps-70'), ('orchard', 'well'), ('gazette', 'secret-page')})
     is_(found['orchard', 'feat/lamps-70'], dict(project='orchard', name='feat/lamps-70', ahead=4, behind=3, since=1000, last=2000, issues=[70], loose=0, title='Seventy', agent=one))
-    is_([found['orchard', 'well'].get(k) for k in ('ahead', 'agent', 'title')], [3, None, None])
+    is_([found['orchard', 'well'].get(k) for k in ('ahead', 'agent', 'title', 'says')], [3, None, None, 'A roof over the well'])
     watch(branches=dict(gazette=[]))     # what could not be looked at keeps what it had
     is_({b['name'] for b in state()['branches']}, {'feat/lamps-70', 'well'})
     watch(branches=dict(gazette=[branch('secret-page', 9, who='editor')]))
@@ -389,20 +389,20 @@ try:
     is_([ask(names=['nothing'])[0], ask(names=[])[0], ask(project='nowhere')[0]], [404, 404, 404])
     is_(http('/api/nudge', b'project=orchard', Cookie=cookie, Content_Type='application/x-www-form-urlencoded')[0], 415)
     first = ask()[2]['id']
-    is_([{k: v for k, v in n.items() if k != 'made'} for n in state()['nudges']], [dict(id=first, project='orchard', older=4, about=[dict(name='well', ahead=3), dict(name='feat/lamps-70', issue=70, title='Seventy', ahead=4)])])
+    is_([{k: v for k, v in n.items() if k != 'made'} for n in state()['nudges']], [dict(id=first, project='orchard', older=4, about=[dict(name='well', title='A roof over the well', ahead=3), dict(name='feat/lamps-70', issue=70, title='Seventy', ahead=4)])])
     is_('The owner asks' in tool('now', agent='one', text='Rails')[0], False)     # not the one who is meant
     is_([undo(first), undo(first), state()['nudges']], [204, 409, []])
     is_('The owner asks' in tool('now', agent='boss', text='Still looking')[0], False)
     second = ask()[2]['id']
     said = tool('board', agent='boss')[0]     # whatever it calls
-    assert 'The owner asks about work that is left alone' in said and 'why is it left alone, will it be done, and when' in said and '\n- well (3 commits)\n- #70 Seventy (feat/lamps-70, 4 commits)\nBesides there are 4 older branches.' in said, said
+    assert 'The owner asks about these pieces of work' in said and 'why is it not done yet, will it be done, and when' in said and '\n- A roof over the well (well, 3 commits)\n- #70 Seventy (feat/lamps-70, 4 commits)\nBesides there are 4 older branches.' in said, said
     is_([undo(second), state()['nudges'][0]['agent'], 'answer' in state()['nudges'][0]], [409, 1, False])
     is_('The owner asks' in tool('now', agent='boss', text='Asking around', detail='The well is a copy. The lamps come with v12.')[0], False)
     is_(state()['nudges'][0]['answer'], 'The well is a copy. The lamps come with v12.')
     tool('now', agent='boss', text='On with v11', detail='Something else')
     is_(state()['nudges'][0]['answer'], 'The well is a copy. The lamps come with v12.')
     is_([e['text'] for e in log(thing='A1') if 'owner' in e['text'] or e['who'] == 'owner'][:5], ['Answers the owner: “The well is a copy. The lamps come with v12.”', "Has heard the owner's question",
-        'Asks why this is left alone, if it will be done and when: well (3 commits), #70 Seventy (feat/lamps-70, 4 commits)', 'Took the question back', 'Asks why this is left alone, if it will be done and when: well (3 commits), #70 Seventy (feat/lamps-70, 4 commits)'])
+        'Asks how this stands, if it will be done and when: A roof over the well (well, 3 commits), #70 Seventy (feat/lamps-70, 4 commits)', 'Took the question back', 'Asks how this stands, if it will be done and when: A roof over the well (well, 3 commits), #70 Seventy (feat/lamps-70, 4 commits)'])
     is_([http('/api/nudge', dict(seen=second), Cookie=cookie, **J)[0], state()['nudges']], [204, []])
     # How all of it stands: with who is on what, which branches nobody is on, and also when there are only older ones.
     general = lambda names, working, older=0, project='orchard': http('/api/nudge', dict(project=project, branches=names, working=working, older=older), Cookie=cookie, **J)
@@ -411,15 +411,23 @@ try:
     is_([(n['general'], [b['name'] for b in n['about']]) for n in state()['nudges']], [(True, ['feat/lamps-70', 'well'])])     # the newest takes the place of the one before
     said = tool('now', agent='boss', text='On with v12')[0]
     n = next(b['agent'] for b in state()['branches'] if b['name'] == 'feat/lamps-70')
-    assert f'The owner wants an update on the work that is not released yet:\n- #70 Seventy (feat/lamps-70, 4 commits), A{n} is on it\n- well (3 commits), left alone\nBesides there is 1 older branch.' in said, said
+    assert f'The owner wants an update on the work that is not released yet:\n- #70 Seventy (feat/lamps-70, 4 commits), A{n} is on it\n- A roof over the well (well, 3 commits), left alone\nBesides there is 1 older branch.' in said, said
     tool('now', agent='boss', text='On with v12', detail='The lamps are nearly done.')
-    is_([state()['nudges'][0]['answer'], next(e['text'] for e in log(thing='A1') if e['who'] == 'owner')], ['The lamps are nearly done.', f'Asks what is coming and when, of what is not released yet: #70 Seventy (feat/lamps-70, 4 commits), A{n} is on it, well (3 commits)'])
+    is_([state()['nudges'][0]['answer'], next(e['text'] for e in log(thing='A1') if e['who'] == 'owner')], ['The lamps are nearly done.', f'Asks what is coming and when, of what is not released yet: #70 Seventy (feat/lamps-70, 4 commits), A{n} is on it, A roof over the well (well, 3 commits)'])
+    # An update covers what releases have and is not ready, too.
+    is_(http('/api/nudge', dict(project='orchard', branches=['well'], working=['feat/lamps-70'], picked=[dict(title='Loose end'), dict(issue=9)]), Cookie=cookie, **J)[0], 200)
+    is_([(b.get('release'), b.get('title') or b['name']) for b in state()['nudges'][0]['about']] + [state()['nudges'][0].get('general')], [(12, 'Loose end'), (12, 'Nine'), (None, 'Seventy'), (None, 'A roof over the well'), True])
+    # A branch whose issue is closed is said to be: nobody has to finish it. Of others nothing is said.
+    is_([b.get('closed') for b in state()['branches'] if b['name'] in ('well', 'feat/lamps-70')], [None, None])
+    watch(release=dict(live=[]), open=[3, 9])
+    is_({b['name']: b.get('closed') for b in state()['branches'] if b['name'] in ('well', 'feat/lamps-70')}, {'well': None, 'feat/lamps-70': True})
+    watch(release=dict(live=[]), open=[3, 9, 70, 71, 72, 86])
     # Or about pieces the owner picked: what stands in a release with how often it was left out, else its branch.
     pick = lambda *some, project='orchard': http('/api/nudge', dict(project=project, picked=some), Cookie=cookie, **J)[0]
     is_([pick(), pick(dict(issue=5000), dict(branch='nothing'), dict(title='Nine')), pick(dict(issue=9), project='nowhere')], [404, 404, 404])
     is_(pick(dict(title='Loose end'), dict(issue=70), dict(branch='well'), dict(issue=2)), 200)
-    is_([(b.get('release'), b.get('issue'), b.get('title'), b.get('name')) for b in state()['nudges'][0]['about']], [(12, None, 'Loose end', None), (None, 70, 'Seventy', 'feat/lamps-70'), (None, None, None, 'well'), (11, 2, 'Two, as on GitHub', None)])
-    is_([state()['nudges'][0].get(k) for k in ('picked', 'general')], [True, None])
+    is_([(b.get('release'), b.get('issue'), b.get('title'), b.get('name')) for b in state()['nudges'][0]['about']], [(12, None, 'Loose end', None), (None, 70, 'Seventy', 'feat/lamps-70'), (None, None, 'A roof over the well', 'well'), (11, 2, 'Two, as on GitHub', None)])
+    is_(state()['nudges'][0].get('general'), None)
     said = tool('board')[0]
     assert 'The owner asks about these pieces of work:\n- Loose end (planned for v12, missed v11, A' + str(kid['n']) + ')\n- #70 Seventy (feat/lamps-70, 4 commits), A' in said and '#2 Two, as on GitHub (live with v11' in said and 'why is it not done yet' in said, said
     assert 'Asks how this stands' in next(e['text'] for e in log(thing='A1') if e['who'] == 'owner')
