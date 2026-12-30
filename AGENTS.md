@@ -1,7 +1,7 @@
 # Notes for whoever works on this next
 
 - This repository is public. No names, addresses, hosts, keys, paths of a home folder or titles of real projects, also not in tests, pictures, commit messages or issues. The owner's own setup (computers, IDs, how to reach them) is in `~/.coordination/NOTES.md` on the computer this is published from. Read it before changing anything there.
-- The server runs only what is committed on `main`, through `deploy/release`. Never copy files to it by hand.
+- The server runs only what is merged to `main` and pushed, through `deploy/release`, which checks both. Never copy files to it by hand.
 - Judge the page at three sizes: 390 × 844, 858 × 578 (an unfolded iPhone, wide but low) and 1440 × 900. `tests/look` photographs them with made-up data, a stuck agent and running checks included.
 - The colours are Dracula. Greys and the soft red are lighter than the originals, for small text.
 - Keep the page calm: one row of filters, one menu, no further tabs. Projects are switched in the panel on the left.

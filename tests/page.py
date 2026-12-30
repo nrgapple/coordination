@@ -31,7 +31,7 @@ def evening():
         agent(21, 'air', 'Record footsteps on gravel', parent=1, now='Take 4 of 6', ago=9),
         agent(2, 'mini', 'How trees grow over a season', model='gpt-6.3-astra', now=None, ago=33),
         agent(8, 'mini', 'Main menu and settings', parent=5, state='idle', flag='done', now='Done: the menu works on all sizes', ago=140),
-        *[agent(60 + i, 'mini', title, parent=5, model='claude-sonnet-5-6', state='idle', now='Done', ago=70 + 25*i) for i, title in enumerate(
+        *[agent(160 + i, 'mini', title, parent=5, model='claude-sonnet-5-6', state='idle', now='Done', ago=70 + 25*i) for i, title in enumerate(
             ['Shadows under the ladders', 'Look at last night\'s film', 'Baskets that fit on the cart', 'Read what the checks said', 'Names for the new maps'])],
         agent(70, 'mini', 'Old draft of the river', parent=3, state='idle', now=None, ago=600, closed=t - 30000, how='deleted'),
         agent(10, 'mini', 'Research: how orchards are watered', model='gpt-6.3-astra', state='idle', ago=300),

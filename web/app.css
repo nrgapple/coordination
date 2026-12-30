@@ -163,7 +163,7 @@ main > * { min-width: 0 }
 .card[data-leads] { border-color: var(--lead); background: linear-gradient(var(--lead-tint), var(--panel)) }
 .card[data-look=blocked] { border-color: var(--stop) }
 .head { display: grid; width: 100%; gap: .1rem; text-align: left; white-space: normal; border: none; background: none; border-radius: 10px; font-size: .9rem; padding: .6rem .75rem }
-.title, .role { padding-right: 3.9rem }
+.title, .role { padding-right: 4.5rem }
 .title { display: flex; gap: .5rem; font-weight: 600; line-height: 1.3 }
 .title span, .now { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden }
 .now, .meta { padding-left: 1.05rem }
@@ -190,7 +190,7 @@ main > * { min-width: 0 }
 [data-leads] .role .icon { fill: currentColor }
 /* Finished: one line without a box. */
 .slim { background: none; border-color: transparent }
-.slim .head { display: flex; align-items: center; gap: .5rem; padding: .35rem 3.9rem .35rem .75rem; min-height: 2.2rem; color: var(--muted); font-size: .85rem }
+.slim .head { display: flex; align-items: center; gap: .5rem; padding: .35rem 4.7rem .35rem .75rem; min-height: 2.2rem; color: var(--muted); font-size: .85rem }
 .slim .title { display: block; flex: 1; min-width: 0; padding: 0; font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
 .slim .head:hover .title { color: var(--ink) }
 .slim .dot { margin: 0 }
@@ -247,7 +247,7 @@ main > * { min-width: 0 }
 .release[data-phase=deploying] { --tone: var(--pink) }
 .top { display: flex; align-items: center; gap: .6rem }
 .top .unfold { flex: 1; min-width: 0; min-height: 2.2rem; padding: 0; gap: .5rem; font-size: .85rem }
-.top .unfold span { white-space: nowrap }
+.top .unfold span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
 .top + .what { margin-top: -.3rem }
 .release > .what { flex: none }
 .release > .what .unfold { padding: .4rem 0; min-height: 2.1rem }

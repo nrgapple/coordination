@@ -54,7 +54,7 @@ deploy/release check          # the server's tests in an empty database on the s
 tests/watch.py                # the report: one per computer, also after a kill, and none without an agent
 tests/look 390 844 out.png    # a photo of the page with made-up data. 858 578 is an unfolded iPhone in Safari
 tests/look 858 578 - --taps   # taps through the page and prints what worked
-deploy/release                # tests, then installs what is committed on main
+deploy/release                # tests, then installs what is on main and pushed
 ```
 
-`deploy/release` works only from a clean `main` and goes back to the program before if the new one does not answer.
+`deploy/release` works only from a clean `main` that is the same on GitHub, and goes back to the program before if the new one does not answer.
