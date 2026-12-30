@@ -20,7 +20,7 @@ On a wide screen the tree also opens from left to right over the whole page:
 
 Most of it nobody has to report. `coord.py` reads T3's own database on each computer every 15 seconds: projects, threads, who started whom, model, working or not, archived or deleted. For a project that is published with a release script it can also read what git, the checks and the publisher leave behind. It only reads.
 
-**Nothing is installed to run in the background.** T3 starts `coord.py mcp` for each agent. The first one on a computer also starts the report, a process of its own that is tied to it. When that agent ends, however it ends, the report says so and ends within a minute, and another agent's takes over. With no agent open nothing runs. The only trace is the entry `coordination` in T3's MCP settings.
+**Nothing is installed to run in the background.** T3 starts `coord.py mcp` for each agent. The first one on a computer also starts the report, a process of its own that is tied to it. It goes on as long as an agent is open or at work, says how the last turn ended, and ends. When T3 itself is gone it ends within 15 minutes. With no agent at work nothing runs. The only trace is the entry `coordination` in T3's MCP settings.
 
 What cannot be seen from outside, agents say themselves through three tools:
 
@@ -56,6 +56,7 @@ That prints the key once and ends an older one. The database keeps only its hash
 ```sh
 deploy/release check          # the server's tests in an empty database on the server, with what lies here
 tests/watch.py                # the report: one per computer, also after a kill, and none without an agent
+tests/safari                  # on a Mac: does the page stay where it was scrolled when something changes
 tests/look 390 844 out.png    # a photo of the page with made-up data. 858 578 is an unfolded iPhone in Safari
 tests/look 858 578 - --taps   # taps through the page and prints what worked
 deploy/release                # tests, then installs what is on main and pushed

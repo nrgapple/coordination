@@ -7,8 +7,8 @@
   coord.py call now '{"text": "..."}'     one tool from a shell, for agents without MCP
   coord.py history PROJECT   sends all past releases of a project once
 
-Nothing here is installed to run by itself. The first agent's MCP server starts the report, the report ends within a
-minute of that agent, and another agent's MCP server takes over. With no agent open nothing runs.
+Nothing here is installed to run by itself. The first agent's MCP server starts the report. It goes on as long as an agent
+is open or at work, and ends with the last one. When T3 is gone it ends too, SILENT seconds later at the most.
 
 config.json and key lie beside this file. See README.md for both.
 """
@@ -30,7 +30,7 @@ T3 = Path(CONF.get('t3', Path.home()/'.t3/userdata'))
 WINDOWS = os.name == 'nt'
 EVERY = CONF.get('every', 15)       # seconds between two looks
 AGAIN = 60                          # seconds until the same thing is sent again, as a sign of life
-LINGER = CONF.get('linger', 60)     # seconds a report goes on at most after the agent that started it has ended
+SILENT = CONF.get('silent', 900)    # seconds without a change in T3's database after which T3 counts as gone
 if not WINDOWS:     # an app started from the Dock knows nothing of Homebrew
     os.environ['PATH'] = os.environ.get('PATH', '/usr/bin:/bin') + ':/opt/homebrew/bin:/usr/local/bin'
 
@@ -93,6 +93,10 @@ def call(name, arguments='{}'):
         raise SystemExit(f'The board does not answer ({status or "offline"}): {text[:200]}')
     result = json.loads(text)
     print(result['result']['content'][0]['text'] if 'result' in result else result['error']['message'])
+    held = lock()   # an agent without the MCP server is at work here, so this computer has something to report
+    if held:
+        held.close()
+        start('apart', subprocess.DEVNULL).wait()
     raise SystemExit(int(result.get('result', {}).get('isError', True)))
 
 
@@ -115,8 +119,8 @@ def lock():
 
 def keep_watch():
     """Starts the report if nobody on this computer sends one. It is a process of its own, tied to this one by its stdin:
-    when this one ends, the report tells how the agent's last turn ended and ends too, after LINGER seconds at the most.
-    T3 ends an agent together with all its descendants, so the report is started by a go-between that is gone at once."""
+    when this one ends, the report goes on only until nobody is at work. T3 ends an agent together with all its
+    descendants, so the report is started by a go-between that is gone at once."""
     tied = []
     while True:
         held = lock()
@@ -335,6 +339,19 @@ def publishers():
     return {key: Releases(**where) for key, where in CONF.get('releases', {}).items()}
 
 
+def pulse():
+    """Says how many seconds ago something was last written into T3's database."""
+    db = sqlite3.connect((T3/'statev2.sqlite').as_uri() + '?mode=ro', uri=True, timeout=5)
+    last = [None, 0]
+
+    def quiet():
+        version = db.execute('pragma data_version').fetchone()[0]
+        if version != last[0]:
+            last[:] = version, time.time()
+        return time.time() - last[1]
+    return quiet
+
+
 def watch(once=False):
     held = once or lock()
     if not held:
@@ -345,7 +362,7 @@ def watch(once=False):
         threading.Thread(target=lambda: (sys.stdin.read(), alone.set()), daemon=True).start()
     this = Path(__file__).stat().st_mtime
     releases, titles = publishers(), {}
-    last, sent, until, busy = None, 0, None, False
+    last, sent, quiet, busy = None, 0, None, False
     env = (T3/'environment-id').read_text().strip()
     while True:
         try:
@@ -370,10 +387,11 @@ def watch(once=False):
                     print(status, text[:200], len(seen['threads']), 'threads in', ', '.join(sorted(used)), flush=True)
         except Exception as e:  # noqa: BLE001  T3 may be restarting, the disk away. Look again.
             print(type(e).__name__, e, file=sys.stderr, flush=True)
-        # The agent that started this is gone. T3 may need a moment to write down how its last turn ended.
+        # The agent that started this is gone. The report goes on for the others at work, until T3 has written down how
+        # their turns ended.
         if alone.is_set():
-            until = until or time.time() + LINGER
-            if not busy or time.time() > until:
+            quiet = quiet or pulse()
+            if not busy or quiet() > SILENT:
                 return
         # A new version of this file: the MCP server starts it.
         if once or Path(__file__).stat().st_mtime != this:

@@ -3,7 +3,7 @@
 
   tests/watch.py
 
-Runs agent/coord.py against a small T3 database and a server that writes down what it gets. Takes about 25 seconds.
+Runs agent/coord.py against a small T3 database and a server that writes down what it gets. Takes about 35 seconds.
 """
 import http.server
 import json
@@ -27,7 +27,7 @@ class Board(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
         got.append(dict(at=time.time(), path=self.path, project=self.headers.get('X-Project'), agent=self.headers.get('X-Agent'), **body))
-        out = b'' if self.path == '/api/watch' else json.dumps(dict(jsonrpc='2.0', id=body.get('id'), result={})).encode()
+        out = b'' if self.path == '/api/watch' else json.dumps(dict(jsonrpc='2.0', id=body.get('id'), result=dict(content=[dict(type='text', text='ok')]))).encode()
         self.send_response(200 if out else 204)
         self.send_header('Content-Length', str(len(out)))
         self.end_headers()
@@ -41,7 +41,7 @@ board = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Board)
 threading.Thread(target=board.serve_forever, daemon=True).start()
 (HOME/'key').write_text('none')
 (HOME/'environment-id').write_text('env-1')
-(HOME/'config.json').write_text(json.dumps(dict(url=f'http://127.0.0.1:{board.server_port}', t3=str(HOME), every=1.5, linger=6, same={'orchard-films': 'orchard'}, hide=['diary'])))
+(HOME/'config.json').write_text(json.dumps(dict(url=f'http://127.0.0.1:{board.server_port}', t3=str(HOME), every=1.5, silent=6, same={'orchard-films': 'orchard'}, hide=['diary'])))
 (HOME/'orchard/.git').mkdir(parents=True)
 (HOME/'orchard/.git/config').write_text('[remote "origin"]\n\turl = git@github.com:example/Orchard.git\n\tfetch = x\n')
 
@@ -124,7 +124,8 @@ try:
     assert 'off the board' in ask(quiet)['result']['content'][0]['text']
     is_(len([g for g in got if g['path'] == '/mcp']), 1)
 
-    # The agent whose program started the report is ended. The report goes on, and another agent's program takes over.
+    # The agent whose program started the report is ended. T3 stays silent, so the report ends too, although somebody seems to be
+    # at work, and another agent's program takes over.
     pid, _ = reporters()[0]
     end(agents[0])
     before = len(got)
@@ -132,13 +133,26 @@ try:
     # The last agents are ended, and T3 writes down a moment later how their turns ended. The report says so and ends too.
     for a in agents[1:]:
         end(a)
+    # As long as T3 writes and somebody is at work, the report goes on without them.
+    pid, _ = reporters()[0]
+    for _ in range(8):
+        time.sleep(1)
+        t3.execute("update orchestration_v2_projection_threads set updated_at = ? where thread_id = 'film'", (iso(),))
+    is_([r[0] for r in reporters()], [pid])
     ended = time.time()
-    time.sleep(1)
     t3.execute("update orchestration_v2_projection_runs set status = 'completed', completed_at = ? where thread_id = 'boss'", (iso(),))
     until(lambda: not reporters(), 6, 'The report goes on without an agent')
     is_([t['state'] for t in got[-1]['threads'] if t['id'] == 'boss'], ['idle'])
     assert len(got) > before
-    print(f'All good. The report ended {time.time() - ended:.1f} s after the last agent')
+    print(f'All good. The report ended {time.time() - ended:.1f} s after the last turn')
+    # An agent without the MCP server says something from a shell.
+    t3.execute("update orchestration_v2_projection_runs set status = 'running', completed_at = null where thread_id = 'boss'")
+    called = subprocess.Popen([sys.executable, PROGRAM, 'call', 'now', '{}'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    until(lambda: reporters(), 6, 'A call from a shell starts no report')
+    called.wait()
+    t3.execute("update orchestration_v2_projection_runs set status = 'completed', completed_at = ? where thread_id = 'boss'", (iso(),))
+    until(lambda: not reporters(), 6, 'The report goes on after the call')
+    print('All good after a call from a shell')
 finally:
     for a in agents:
         a.poll() is None and a.kill()

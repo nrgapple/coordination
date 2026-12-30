@@ -365,7 +365,12 @@ function computer(m, list) {
     load !== false && h("progress", { max: 100, value: load, "aria-label": `${load}% load`, title: `${load}% load` }))
 }
 
-const choose = (what, value) => { show[what] = value; kept.set(what, Number(value)); drawAgents() }
+const choose = (what, value) => {
+  show[what] = value; kept.set(what, Number(value))
+  // Without details every card is small, also one that was unfolded before. A tap unfolds it again.
+  if (show.across && !show.details && (what === "across" || what === "details")) for (const key of [...opened]) if (/^A\d+$/.test(key)) opened.delete(key)
+  drawAgents()
+}
 function turn() {
   const on = !across()
   if (on) half = "agents"
