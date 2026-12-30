@@ -116,13 +116,17 @@ fn find(title: &str, project: &str, says: &str, leads: &str, files: &[(Vec<Strin
             }
         }
     }
+    // Whoever is in charge of something is that, whatever it is busy with at the moment.
+    if let Some(k) = book.subjects.iter().find(|k| k.words.iter().any(|(_, w)| times(&leads, w) > 0)) {
+        return (k.icon, k.name.into(), k.tone, true);
+    }
     // What it does now counts more than what the chat was once called.
     let (mut best, mut most) = (None, 1.9);
     for k in &book.subjects {
         let sum = |text: &str, each: i32, cap: i32| k.words.iter().map(|(_, w)| times(text, w).min(2) * (each + 2 * w.matches(' ').count() as i32)).sum::<i32>().min(cap) as f32;
         let early = if k.words.iter().any(|(_, w)| title.starts_with(w.as_str())) { 1. } else { 0. };
         let work: f32 = files.iter().filter(|(parts, _)| parts.iter().any(|p| k.files.contains(&p.as_str()))).map(|(_, share)| share).sum();
-        let points = sum(&title, 3, 5) + early + sum(&says, 2, 6) + sum(&leads, 6, 6) + 8. * work;
+        let points = sum(&title, 3, 5) + early + sum(&says, 2, 6) + 8. * work;
         if points > most {
             (best, most) = (Some(k), points);
         }
@@ -181,7 +185,7 @@ pub fn heard(kept: &Value, said: Option<&str>, a: &Value, project: &str, did: &V
         if !busy || times > 1 || !waited {
             return (kept, None);
         }
-        return (json!({"times": times + 1, "asked": now}), Some("You have no icon on the page yet. `board` with id icons lists them. Then say this again with icon: the name of the one that fits what you do, and what you are in 1 to 3 words".into()));
+        return (json!({"times": times + 1, "asked": now}), Some("You have no icon on the page yet. Please pick it now: `board` with id icons lists them, then send this line again with icon: the name of the one that fits what you do, and what you are in 1 to 3 words".into()));
     };
     if !sure || kept["for"] == json!(kind) {
         kept["next"] = Value::Null;
@@ -199,7 +203,7 @@ pub fn heard(kept: &Value, said: Option<&str>, a: &Value, project: &str, did: &V
 
 /// The icons to pick from, and which of them others at work have picked.
 pub fn shelf(state: &Value, project: Option<&str>, me: Option<&str>) -> String {
-    let mut out = String::from("Pick the one that fits the kind of work you do, not the task of the moment. Then `now` with icon: its name and what you are in 1 to 3 words, such as \"acorn Squirrel expert\". Any other icon of Phosphor's works too.");
+    let mut out = String::from("Pick the one that fits the kind of work you do, not the task of the moment. The others here work on the same project, so its subject says nothing about you: what is your part in it? Then `now` with icon: its name and what you are in 1 to 3 words, such as \"acorn Squirrel expert\". Any other icon of Phosphor's works too.");
     for s in &book().shelf {
         out += &format!("\n{}: {}", s.about, s.icons.join(" "));
     }
@@ -269,6 +273,15 @@ mod tests {
         assert_eq!(pick("video-camera"), Ok(("video-camera", "Video camera".into())));
         assert!(pick("restaurant").is_err_and(|near| !near.is_empty()));
         assert!(pick("qwertz").is_err_and(|near| near.is_empty()));
+    }
+
+    #[test]
+    fn who_is_in_charge_is_that() {
+        let a = json!({"title": "Improve the ladder", "now": "The fight of the geese as a scene, more punches", "short": "Goose fight"});
+        assert_eq!(guess(&a, "", &Value::Null).0, "hand-fist");
+        let mut a = a;
+        a["leads"] = json!("releases");
+        assert_eq!(guess(&a, "", &Value::Null).0, "rocket-launch");
     }
 
     #[test]

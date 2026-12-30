@@ -350,8 +350,8 @@ impl Store {
             listed(&tx, project).await?;
         }
         tx.execute("insert into agents (id, machine, state, project, began) select $1, $2, 'working', $3, now() where not exists (select 1 from agents where id = $1)", &[&id, &machine, &project]).await?;
-        let me = tx.query_one("select n, title from agents where id = $1", &[&id]).await?;
-        let (n, title): (i32, String) = (me.get(0), me.get(1));
+        let me = tx.query_one("select n, title, now from agents where id = $1", &[&id]).await?;
+        let (n, title, before): (i32, String, Option<String>) = (me.get(0), me.get(1), me.get(2));
         by(&tx, &format!("A{n}")).await?;
         let own = |v: &Value, max| line(&json!(plain(v.as_str().unwrap_or(""), n, &title)), max);
         let (text, short) = (own(&a["text"], 160).unwrap_or_default(), own(&a["short"], 40));
@@ -381,6 +381,9 @@ impl Store {
         let mut answer = format!("ok, you are A{n}");
         if flag == Some("done") && text.chars().count() < 30 {
             answer += ". The owner sees only this line: say what changed, what you checked and what is open";
+        }
+        if let Some(before) = before.filter(|b| flag.is_none() && repeats(b, &text)) {
+            answer += &format!(". Much of this stood in your last line already: \"{before}\". Say only what is new, and nothing when nothing is");
         }
         if let Some((w, false)) = waits {
             answer += &format!(". A{w} is not at work any more");
@@ -522,6 +525,15 @@ async fn listed(tx: &Transaction<'_>, key: &str) -> Result<(), Fault> {
     Ok(())
 }
 
+/// Whether at least four in ten words of a line stood in the one before. Real ones that do say the same again, with a little new.
+fn repeats(before: &str, text: &str) -> bool {
+    let words = |t: &str| t.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| w.len() > 3 || w.contains(|c: char| c.is_ascii_digit()))
+        .filter(|w| !["that", "this", "with", "from", "then", "next", "they", "them", "have", "been", "being", "into", "while", "which"].contains(w))
+        .map(|w| ["ing", "ed", "es", "s"].iter().find_map(|end| w.strip_suffix(end).filter(|r| r.len() > 2)).unwrap_or(w).to_string()).collect::<std::collections::HashSet<_>>();
+    let (old, new) = (words(before), words(text));
+    new.len() > 3 && new.intersection(&old).count() * 10 >= new.len() * 4
+}
+
 /// Who the log names for what this transaction changes.
 async fn by(tx: &Transaction<'_>, who: &str) -> Result<(), Fault> {
     tx.execute("select set_config('board.who', $1, true)", &[&who]).await?;
@@ -588,4 +600,16 @@ async fn step(tx: &Transaction<'_>, project: &str, version: i32, phase: &str, sh
         "update releases set phase = $3, sha = coalesce($4, sha), since = coalesce(to_timestamp($5), now()) where project = $1 and version = $2 and (phase <> $3 or $4 is distinct from sha)",
         &[&project, &version, &phase, &sha, &at]).await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::repeats;
+
+    #[test]
+    fn knows_a_line_that_says_the_same_again() {
+        assert!(repeats("v12: ladders, the gate in slow motion and a new roof are in. Filming those", "v12: ladders, gate in slow motion, new roof. Running the checks, then release"));
+        assert!(!repeats("The fences stand, now their shadows", "Reading how old mills were built, two sources so far"));
+        assert!(!repeats("Measuring the well", "Well done"));
+    }
 }

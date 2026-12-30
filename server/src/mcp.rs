@@ -19,7 +19,7 @@ fn tools(machines: &[String]) -> Value {
     json!([
         {
             "name": "now",
-            "description": "Tell the owner in one plain line what you are doing. Replaces your last line. Call at the start, on a change, and at the end or when stuck. Not from subagents inside your own process.",
+            "description": "Tell the owner in one plain line what is new in what you do. Replaces your last line. Call at the start, on a change, and at the end or when stuck. The steps of a release are recorded without you. Not from subagents inside your own process.",
             "inputSchema": {"type": "object", "additionalProperties": false, "required": ["text", "short"], "properties": {
                 "text": {"type": "string", "description": "Up to 160 characters, no jargon, not your own number or title. When done: what changed, what you checked, what is open"},
                 "short": {"type": "string", "description": "The same in 2 to 4 words, for a small card: Cutting dive clips"},

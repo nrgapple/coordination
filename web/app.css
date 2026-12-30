@@ -142,7 +142,7 @@ main > * { min-width: 0 }
 .maker.openai { color: var(--ink) }
 .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap }
 
-#filters { display: flex; align-items: center; justify-content: flex-end; gap: .45rem; padding: .9rem 0 .7rem }
+#filters { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: .45rem; padding: .9rem 0 .7rem }
 #filters p { flex: 1; font-size: .85rem; color: var(--muted) }
 #filters button { display: flex; align-items: center; gap: .35rem; background: none; color: var(--muted) }
 #filters button[aria-pressed=true] { color: var(--ink); background: var(--panel) }
@@ -267,7 +267,8 @@ main > * { min-width: 0 }
 .more { padding: .1rem .75rem .75rem 1.8rem; font-size: .875rem; display: grid; gap: .55rem }
 .detail { white-space: pre-line }
 .log { display: grid; gap: .35rem; border-top: 1px solid var(--line); padding-top: .55rem; font-size: .85rem }
-.log li { display: grid; grid-template-columns: 5.8em minmax(0, 1fr); gap: .5rem }
+.log li { display: grid; grid-template-columns: 4.9em minmax(0, 1fr); gap: .5rem }
+.log .day { display: block; padding-top: .3rem; font-size: .92em; font-weight: 600; color: var(--muted) }
 .log time, .log small, .facts { color: var(--muted) }
 .log time { font-size: .92em }
 .log b { font-weight: 600; color: var(--blue); font-family: var(--mono); font-size: .92em }
@@ -420,19 +421,16 @@ progress::-moz-progress-bar { background: var(--tone) }
 }
 
 /* ---- the tree from left to right. A card has a line out to the post its agents hang on, and each of them an arm from it. */
-#filters #turn { display: none; padding: .5rem; font-size: 1rem }
-@media (min-width: 48rem) {
-  #filters #turn { display: flex }
-  [data-across] #everything { display: none }
-  [data-across] #tree { overflow: auto hidden; padding: .2rem .5rem 1.5rem 0; scrollbar-width: thin; scrollbar-color: var(--line) transparent }
-}
+#filters #turn { padding: .5rem; font-size: 1rem }
+[data-across] #everything { display: none }
+[data-across] #tree { overflow: auto hidden; overscroll-behavior-x: contain; padding: .2rem .5rem 1.5rem 0; scrollbar-width: thin; scrollbar-color: var(--line) transparent }
 /* Of the free width the lines get their share first (--lines), so that they can be told apart. A card gets the rest, between
    the size it needs (--least) and one that still reads well (--most), and what it leaves goes to the lines as well.
    --air is what is free below the tree, see airy() in app.js. */
 .across { --all: 100cqi; --step: calc((var(--all) - .6rem) / var(--deep, 2) - var(--out)); --out: .8rem; --least: 13rem; --most: 20rem; --lines: .3; --arm: clamp(1.7rem, max(min(var(--step) * var(--lines), var(--step) - var(--least)), var(--step) - var(--most)), 14rem); --wide: clamp(var(--least), var(--step) - var(--arm), var(--most)); display: grid; gap: 1rem; width: max-content }
-.across li { display: flex; align-items: center; position: relative }
+.across > li, .next > li { display: flex; align-items: center; position: relative }
 .across .card { flex: none; width: var(--wide) }
-.across .card:has(.more) { width: max(25rem, var(--wide)) }
+.across .card:has(.more) { width: max(min(25rem, 100cqi - .6rem), var(--wide)) }
 .across > li:has(> .slim) { margin-top: -.7rem }
 .next { margin-left: calc(var(--out) + var(--arm)); display: grid }
 .next > li { padding: .25rem 0 }
@@ -471,7 +469,7 @@ progress::-moz-progress-bar { background: var(--tone) }
 .across .rest .unfold { padding: .35rem .3rem }
 .across:has(> .group) { --all: calc(100cqi - 11.6rem) }
 .across:has(> .me) { --all: calc(100cqi - 5.7rem) }
-.you { flex: none; width: 3.1rem; height: 3.1rem; display: grid; place-items: center; border-radius: 50%; border: 1px solid var(--line); background: var(--side); font-size: .85rem; font-weight: 600 }
+.you { flex: none; width: var(--you, 3.1rem); height: var(--you, 3.1rem); display: grid; place-items: center; border-radius: 50%; border: 1px solid var(--line); background: var(--side); font-size: .85rem; font-weight: 600 }
 .me > .next > li { padding: .5rem 0 }
 /* Without details: small and nearly square. */
 .across[data-small] { --out: .5rem; --least: 9.25rem; --most: 14rem; --lines: .42; gap: .7rem }
@@ -503,6 +501,52 @@ progress::-moz-progress-bar { background: var(--tone) }
 .across .of h2 { font-size: .92rem; line-height: 1.2 }
 .across .of a:first-child { flex: 1 0 100% }
 .across .soon { min-height: 1.5rem }
+
+/* On a phone two cards beside each other fit upright, three on a wider one. The rest is a swipe away. The tree is much higher
+   than the screen there, so whoever sent others stands beside the first of them and not beside their middle. */
+@media (max-width: 47.99rem) {
+  .across > li, .next > li { align-items: flex-start }
+  .across { --you: 2rem; --least: 11.5rem }
+  [data-guest] .across { --you: 2.6rem }
+  .across[data-small] { --out: .4rem; --least: 7.35rem; --lines: .3 }
+  [data-small] .head[aria-expanded=false] .title { hyphens: auto }
+  .across[data-small] .head[aria-expanded=false] .role .icon { display: none }
+  .across[data-small] .head[aria-expanded=false] .meta:has(.uses) b { display: none }   /* the light and the edge say it */
+  .across:has(> .me) { --all: calc(100cqi - var(--you) - .3rem) }
+  .you { font-size: .72rem }
+  .across:has(> .group) { --all: calc(100cqi - 6rem) }
+  .across .of, .across[data-small]:has(> .group) .of { width: 5.7rem; padding: .4rem }
+  .across .of a { flex-wrap: wrap; gap: .3rem }
+  .across .of h2 { font-size: .8rem }
+}
+
+@container page (max-width: 30rem) {   /* two full rows */
+  #filters p:empty { display: none }
+  #filters p { flex: 1 0 100% }
+  #filters .seg { flex: 1 0 auto }
+  #filters .seg button { flex: 1; justify-content: center }
+  .across[data-small] .slim :is(.on, .pill) { display: none }   /* the few words there need the room */
+  .across[data-small] .slim .head { padding-right: .4rem }
+}
+
+/* ---- the same small cards in the list: a row each. */
+[data-tight] .roots { gap: .5rem }
+[data-tight] .team > li { padding-top: .35rem }
+[data-tight] .card:not(.slim) > .head[aria-expanded=false] { grid-template-columns: 1.75rem minmax(0, 1fr) auto; align-items: center; gap: 0 .6rem; padding: .38rem 3rem .38rem .45rem; min-height: 2.6rem }
+[data-tight] .card:not(.slim) > .head[aria-expanded=false] > .face { grid-row: 1 / span 2; width: 1.75rem; height: 1.75rem; padding: .25rem; border-radius: .5rem }
+[data-tight] .head[aria-expanded=false] > :is(.role, .title) { padding-right: 0 }
+[data-tight] .card:not(.slim) > .head[aria-expanded=false] > .title { grid-row: 1 / span 2; font-size: .86rem; line-height: 1.25 }
+[data-tight] .card:not(.slim) > .head[aria-expanded=false] > .role + .title { grid-row: 2 }
+[data-tight] .head[aria-expanded=false] .title span { -webkit-line-clamp: 2; line-clamp: 2 }
+[data-tight] .head[aria-expanded=false] .role { font-size: .72rem }
+[data-tight] .head[aria-expanded=false] .role span::first-letter { text-transform: uppercase }
+[data-tight] .card:not(.slim) > .head[aria-expanded=false] > .meta { grid-column: 3; grid-row: 1 / span 2; flex-wrap: nowrap; align-items: center; gap: .35rem; font-size: .74rem }
+[data-tight] .head[aria-expanded=false] .meta :is(span, .at, .uses) { display: flex; align-items: center }
+[data-tight] .head[aria-expanded=false] .meta .uses { color: var(--blue) }
+[data-tight] .head[aria-expanded=false] .meta .icon { margin: 0; font-size: .9rem }
+[data-tight] .head[aria-expanded=false] .meta .maker { margin: 0; font-size: .85rem }
+[data-tight] .card:not(.slim) > .head[aria-expanded=false] + .pill { inset: calc(50% - .75rem) .45rem auto auto; min-width: 2.2rem; padding: .2rem .35rem; font-size: .74rem }
+[data-tight] .head[aria-expanded=false] + .pill .icon { display: none }
 
 @media (max-height: 42rem) {
   .across .head[aria-expanded=false] .now { -webkit-line-clamp: 1; line-clamp: 1 }

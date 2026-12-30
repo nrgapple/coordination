@@ -8,7 +8,7 @@ setTimeout(() => (async () => {
   // Whoever was given a link: one project, nothing of the owner's, and everything else works.
   if (guest) {
     out.gone = ["#share", "#sharing", "#dots", "#extras", "form"].filter(x => q(x)); out.hidden = ["#side", "#menu"].every(x => q(x).offsetParent === null && getComputedStyle(q(x)).display === "none")
-    out.until = q("#fresh").textContent.replace(/\w+ \d+:\d+.*/, "…"); out.name = q("#name").textContent; out.start = innerWidth < 768 || (q("#turn").click(), await wait(40), q(".you").textContent)
+    out.until = q("#fresh").textContent.replace(/\w+ \d+:\d+.*/, "…"); out.name = q("#name").textContent; out.start = (q("#turn").click(), await wait(40), q(".you").textContent); q("#turn").click(); await wait(40)
     location.hash = "all"; await wait(40); out.stays = q("#name").textContent + " " + all(".group").length; location.hash = "gazette"; await wait(40); out.stays += " " + q("#name").textContent
     Object.defineProperty(navigator, "clipboard", { value: { writeText: async t => { copied.push(t) } }, configurable: true })
     await go("#A4 > .card > .pill"); await go('[data-key="A5"]'); await wait(50); out.log = all("#A5 .more .log li").length; out.ids = all(".ids").length; out.by = q("#A5 .more .facts:last-of-type").textContent.split(",")[0]
@@ -74,14 +74,18 @@ setTimeout(() => (async () => {
   await go("#needs button"); out.stuckElsewhere = q("#name").textContent + " " + !!q("#A4 .more")
   await go('[data-key="project "]'); await wait(200); out.groups = all(".group h2").map(h => h.textContent).join()
   await go('[data-key="soon orchard"]'); out.soon = location.hash
+  // The small cards in the list: lower, with everything in one row, and nothing under the number
+  location.hash = "orchard"; await wait(40); const high = q("#A5 > .card").offsetHeight; await go('[data-key="view Doing"]')
+  out.tight = [q("#A5 > .card").offsetHeight < high * .6, all("#tree .card:not(.slim) .meta").every(m => m.lastElementChild.getBoundingClientRect().right <= m.closest(".card").querySelector(".pill").getBoundingClientRect().left), all("#tree .card:not(.slim)").every(c => c.querySelector(".title").offsetWidth > 60), CHOSEN.details].join(" "); out.lines.push(lines())
+  await go('[data-key="A3"]'); out.tight += ` ${!!q("#A3 .more")}`; await go('[data-key="view Details"]')
   // The tree from left to right, and back. Only the tree may scroll by itself, and only sideways.
-  if (!narrow) {
+  {
     location.hash = "orchard"; await wait(40)
     const inner = () => all("#page *").filter(e => /auto|scroll/.test(getComputedStyle(e).overflowY) && e.scrollHeight > e.clientHeight + 1).map(e => e.id || e.className)
     out.ownScroll = inner(); await go('[data-key="across"]')
     const box = x => q(x + " > .card").getBoundingClientRect()
     out.across = [document.body.hasAttribute("data-across"), box("#A3").left > box("#A5").right, box("#A12").left > box("#A3").right, !q("#releases").offsetParent, all(".hop").length, CHOSEN.across, inner().length].join(" "); out.lines.push(lines())
-    const was = !!q("#A3 .more"); await go('[data-key="A3"]'); out.acrossUnfolds = !!q("#A3 .more") !== was; await go('[data-key="A3"]')
+    const was = !!q("#A3 .more"); await go('[data-key="A3"]'); if (was) await go('[data-key="A3"]'); await wait(500); out.acrossUnfolds = [!!q("#A3 .more"), box("#A3").left > -2 && box("#A3").right < innerWidth + 2, Math.round(box("#A3").left), Math.round(box("#A3").right), q("#tree").scrollLeft, q("#tree").scrollWidth].join(" "); await go('[data-key="A3"]')
     const tall = box("#A5").height; if (!q("#A3 .more")) await go('[data-key="A3"]')
     await go('[data-key="view Title"]'); out.allFold = !q("#tree .more"); await go('[data-key="A3"]'); out.oneUnfolds = !!q("#A3 .more"); await go('[data-key="A3"]')
     out.small = [box("#A5").height < tall * .8, !q("#A5 .now"), q("#A5 .meta").textContent, all("#tree .card").every(c => c.querySelector(".spot, .at")), CHOSEN.details].join(" "); out.lines.push(lines()); out.calm = !q("#tree .strip") && !!q("#A5 .ring")

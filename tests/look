@@ -9,7 +9,7 @@ python3 "$(dirname "$0")/page.py" "$dir/page.html" "$@"
 chrome=${CHROME:-/Applications/Google Chrome.app/Contents/MacOS/Google Chrome}
 set -- --headless=new --disable-gpu --hide-scrollbars --user-data-dir="$dir/chrome" --window-size="$width,$height"
 if grep -q 'Taps through the page' "$dir/page.html"; then
-    "$chrome" "$@" --virtual-time-budget=9000 --dump-dom "file://$dir/page.html" 2>/dev/null | sed -n '/RESULT/,/END/p'
+    "$chrome" "$@" --force-prefers-reduced-motion --virtual-time-budget=9000 --dump-dom "file://$dir/page.html" 2>/dev/null | sed -n '/RESULT/,/END/p'
 else
     page=page.html
     # Chrome makes no window narrower than 500, so a phone is a frame in one.

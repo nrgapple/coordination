@@ -106,6 +106,7 @@ function model(id = "") {
 const bone = share => h("i", { class: `bone b${share}` })
 function outline() {
   const card = () => h("div", { class: "card" }, h("div", { class: "head" }, bone(60), bone(90), bone(40))), flat = across()
+  tight()
   const team = h("ul", { class: flat ? "next" : "team" }, [1, 2, 3].map(() => h("li", null, card())))
   document.body.dataset.half = half
   document.body.toggleAttribute("data-across", flat)
@@ -114,7 +115,7 @@ function outline() {
   put($("projects"), [75, 60, 75, 40].map(n => h("a", null, h("i", { class: "tile bone" }), h("span", { class: "name" }, bone(n)))))
   put($("machines"), [1, 2, 3].map(() => h("li", null, h("b", null, bone(75)), h("span", null, bone(60)))))
   put($("filters"), bone(40))
-  put($("wood"), h("ul", { class: flat ? "across" : "roots", "data-small": flat && !show.details }, h("li", null, card(), team)))
+  put($("wood"), h("ul", { class: flat ? "across" : "roots", "data-small": !show.details }, h("li", null, card(), team)))
   airy(); wires()
   put($("releases"), h("div", { class: "current" }, h("article", { class: "release" }, [40, 90, 75, 90, 60, 90].map(n => bone(n)))))
 }
@@ -146,6 +147,9 @@ const pill = (label, text, key) => h("button", { class: "pill", "data-key": `cop
 function fold(key, draw) {
   opened.has(key) ? opened.delete(key) : opened.add(key)
   draw()
+  // On a narrow screen a card that unfolds may reach out of the tree.
+  const card = across() && opened.has(key) && $(key)?.firstElementChild.getBoundingClientRect(), tree = $("tree").getBoundingClientRect()
+  if (card && card.right > tree.right) $("tree").scrollBy({ left: Math.min(card.right - tree.right + 6, card.left - tree.left), behavior: calm() })
 }
 
 // ---- what happened. Asked for only when somebody unfolds it, and again when something is new.
@@ -169,17 +173,18 @@ async function older(project, thing) {
   had.list = [...had.list, ...list]; had.end = !list.length
   draw()
 }
-const stamp = at => h("time", { title: new Date(at * 1000).toLocaleString() }, day(at) === "Today" ? clock(at) : new Date(at * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }))
+const stamp = at => h("time", { title: new Date(at * 1000).toLocaleString() }, clock(at))
 
 // First the latest few. everything: with whom it was about, for the history of a whole project.
-function timeline(project, thing, everything) {
-  const list = told(project, thing), key = `log ${project} ${thing}`, open = opened.has(key) || everything
+// line: what the card says above already.
+function timeline(project, thing, everything, line) {
+  const all = told(project, thing), list = line && all?.[0]?.text === `“${line}”` ? all.slice(1) : all, key = `log ${project} ${thing}`, open = opened.has(key) || everything
   if (!list) return h("ol", { class: "log", "aria-busy": "true", "aria-label": "Loading" }, [90, 60, 75].map(n => h("li", null, bone(60), bone(n))))
   const had = logs.get(`${project} ${thing}`)
-  return [h("ol", { class: "log", "aria-label": "What happened" }, (open ? list : list.slice(0, 6)).map(e => h("li", null, stamp(e.at),
-      h("span", null, everything && [h("b", null, e.thing), " ", e.kind === "agent" && e.name && h("small", null, `${e.name}: `)], e.text, e.who?.[0] === "A" && e.who !== e.thing && h("small", null, ` by ${e.who}`))))),
-    !open && list.length > 6 ? h("button", { class: "unfold", "data-key": key, onclick: () => fold(key, draw) }, `Show ${list.length === 100 ? "all" : list.length - 6 + " more"}`)
-      : open && list.length >= 100 && !had.end && h("button", { class: "unfold", "data-key": `older ${key}`, onclick: () => older(project, thing) }, "Show older")]
+  return [h("ol", { class: "log", "aria-label": "What happened" }, (open ? list : list.slice(0, 4)).flatMap((e, i, those) => [day(e.at) !== (i ? day(those[i - 1].at) : "Today") && h("li", { class: "day" }, day(e.at)), h("li", null, stamp(e.at),
+      h("span", null, everything && [h("b", null, e.thing), " ", e.kind === "agent" && e.name && h("small", null, `${e.name}: `)], e.text, e.who?.[0] === "A" && e.who !== e.thing && h("small", null, ` by ${e.who}`)))])),
+    !open && list.length > 4 ? h("button", { class: "unfold", "data-key": key, onclick: () => fold(key, draw) }, `Show ${all.length === 100 ? "all" : list.length - 4 + " more"}`)
+      : open && all.length >= 100 && !had.end && h("button", { class: "unfold", "data-key": `older ${key}`, onclick: () => older(project, thing) }, "Show older")]
 }
 
 // ---- projects
@@ -292,21 +297,22 @@ function strip(a, big) {
   const all = steps(a), sum = all.reduce((x, y) => x + y, 0), top = Math.max(40, ...all), last = all.findLastIndex(n => n > 0)
   const quiet = look(a) === "working" ? Math.min(SLOTS - 1 - last, Math.ceil((now() - (a.began || 0)) / 600)) : 0
   const s = svg("svg", { class: "strip", viewBox: `0 0 ${SLOTS * 5 - 2} 16`, preserveAspectRatio: big ? "none" : "xMinYMax meet", role: "img",
-    "aria-label": `${count(sum, "step")} in the last three hours` },
+    "aria-label": `${count(sum, "action")} in the last three hours` },
     svg("path", { class: "ground", d: `M0 15.500H${SLOTS * 5 - 2}` }),
     svg("path", { class: "bars", d: all.map((n, i) => n ? `M${i * 5 + 1.5} 15V${(15 - Math.max(1.5, n / top * 15)).toFixed(1)}` : "").join("") }))
   if (quiet > 1) s.append(svg("path", { class: "quiet", d: `M${(SLOTS - quiet) * 5} 15.500H${SLOTS * 5 - 2}` }))
-  return big ? h("div", { class: "busy" }, s, h("p", null, h("span", null, "3 hours ago"), h("span", null, count(sum, "step")), h("span", null, "now"))) : s
+  return big ? h("div", { class: "busy" }, h("p", null, h("b", null, "How busy it was"), h("span", null, `${count(sum, "action")} in 3 hours`)), s,
+    h("p", null, h("span", null, "3 hours ago"), h("span", null, "a bar is 10 minutes"), h("span", null, "now"))) : s
 }
 
 function more(a) {
   const parent = byId.get(a.parent)
   return h("div", { class: "more" },
     a.detail && h("p", { class: "detail" }, a.detail),
-    a.kind?.name && h("p", { class: "facts" }, h("b", { "data-tone": a.kind.tone }, a.kind.name), `${a.kind.own ? "" : " for now"}${a.kind.does ? `, lately ${a.kind.does}` : ""}.`),
+    a.kind?.name && h("p", { class: "facts" }, h("b", { "data-tone": a.kind.tone }, a.kind.name), `${a.kind.does ? `, lately ${a.kind.does}` : ""}. ${a.kind.own ? "It picked this icon itself." : "The icon is a guess until it picks one."}`),
     a.steps && strip(a, true),
-    a.memory != null && h("p", { class: "facts" }, `Its memory is ${Math.round(a.memory * 100)}% full. `, a.memory >= NEARLY && "When it is full, it goes on with a summary."),
-    timeline(a.project || "", `A${a.n}`),
+    a.memory >= NEARLY && h("p", { class: "facts" }, `Its memory is ${Math.round(a.memory * 100)}% full. When it is full, it goes on with a summary.`),   // before that the ring says it
+    timeline(a.project || "", `A${a.n}`, false, a.now),
     h("p", { class: "facts" },
       parent ? ["Sent by ", who(parent.n), " ", parent.title] : a.opener ? [guest ? "Opened by " : "Opened for you by ", byId.has(a.opener) ? who(byId.get(a.opener).n) : "another chat"] : guest ? "Started by the owner" : "Started by you", `, ${day(a.started).toLowerCase()} at ${clock(a.started)}`,
       a.said ? [". Last word ", since(a.said, "", " ago")] : "", "."),
@@ -329,13 +335,13 @@ const how = a => a.how ? { deleted: "Deleted", archived: "Archived" }[a.how] : {
 const result = a => a.flag === "done" && a.now && a.now.replace(/^(all )?(done|finished)\s*[:.,;–-]+\s*(\S)/i, (all, x, y, first) => first.toUpperCase())
 const slim = (a, key) => h("div", { class: "card slim", "data-look": look(a) },
   h("button", { class: "head", "aria-expanded": "false", "data-key": key, title: a.title, onclick: () => fold(key, drawAgents) },
-    across() ? [sort(a), h("span", { class: "on" }, spot(a.machine, STATE[look(a)]), maker(a.model))] : [dot(a, look(a)), sort(a)], h("span", { class: "title" }, across() && !show.details && show.doing && result(a) && (a.short || result(a)) || a.title || "New thread"),
-    how(a) && h("b", null, how(a)), since(ended(a), "", " ago"), result(a) && !(across() && !show.details) && h("span", { class: "result" }, result(a))),
+    across() ? [sort(a), h("span", { class: "on" }, spot(a.machine, STATE[look(a)]), maker(a.model))] : [dot(a, look(a)), sort(a)], h("span", { class: "title" }, !show.details && show.doing && result(a) && (a.short || result(a)) || a.title || "New thread"),
+    how(a) && h("b", null, how(a)), since(ended(a), "", " ago"), result(a) && show.details && h("span", { class: "result" }, result(a))),
   pill(key, () => link(a)))
 
 // Two change the same files and git cannot combine them: a sign on the corner of both cards.
 const sign = a => (c => c && h("span", { class: "clash", role: "img", "aria-label": `Changes the same as A${c.with.n}`, title: `A${c.with.n} changes the same: ${files(c.sure)}` }, icon("warn")))(clashes(a).find(c => c.sure.length))
-// Only what it is about, or what it is doing, and how it stands, for the tree without details. Whoever has not said what it is
+// Only what it is about, or what it is doing, and how it stands, for the cards without details. Whoever has not said what it is
 // doing keeps its title, in grey. That it works is said by the green dot alone: the room is for the computers and the model.
 const small = (a, key, s, doing = show.doing && (a.short || a.now)) => h("div", { class: "card", "data-look": s, "data-leads": Boolean(a.leads) && "" },
   h("button", { class: "head", "aria-expanded": "false", "data-key": key, title: doing ? a.title : a.now || a.title, onclick: () => fold(key, drawAgents) },
@@ -348,7 +354,7 @@ const small = (a, key, s, doing = show.doing && (a.short || a.now)) => h("div", 
 function card(a, root) {
   const key = `A${a.n}`, open = opened.has(key), s = look(a), busy = a.state === "working"
   if (!open && !awake(a)) return slim(a, key)
-  if (!open && across() && !show.details) return small(a, key, s)
+  if (!open && !show.details) return small(a, key, s)
   const team = kids.get(a.id) || [], up = team.filter(k => look(k) === "working").length
   const flat = across() && !open   // there only what fits on one line
   const meta = [
@@ -399,9 +405,10 @@ const size = a => (awake(a) ? 1 : .4) + (show.subagents ? (kids.get(a.id) || [])
 const rank = a => a.leads ? 0 : (kids.get(a.id) || []).some(awake) ? 1 : awake(a) ? 2 : 3
 const roots = list => list.filter(a => !byId.has(a.parent) && seen(a)).sort((a, b) => rank(a) - rank(b) || (rank(a) < 3 ? a.n - b.n : ended(b) - ended(a)))
 
-// The same tree from left to right, over the whole page: whoever sent somebody stands to the left of them. Only where there is
-// room for it. A badge on the line says that somebody works on another computer than who sent them.
-const across = () => show.across && half === "agents" && wide.matches
+// The same tree from left to right, over the whole page: whoever sent somebody stands to the left of them. A badge
+// on the line says that somebody works on another computer than who sent them.
+const across = () => show.across && half === "agents"
+const tight = () => document.body.toggleAttribute("data-tight", !show.details && !across())   // the small cards in the list, a row each
 function twig(a, from) {
   const [under, rest] = show.subagents ? short(`rest A${a.n}`, order((kids.get(a.id) || []).filter(seen))) : [[]]
   const hop = from && from.machine !== a.machine
@@ -448,14 +455,17 @@ const LINE = { working: "go", blocked: "stop", lost: "lost" }
 function wires() {
   const box = $("wires").getBoundingClientRect(), flat = document.body.hasAttribute("data-across"), lines = { idle: [], lost: [], go: [], stop: [] }
   if (!$("wood").offsetParent) return
+  const half = card => wide.matches ? card.height / 2 : Math.min(card.height / 2, 44)   // on a phone the head of a card that is unfolded
   for (const li of $("wood").querySelectorAll(":is(.next, .team) > li")) {
     const one = li.firstElementChild, from = li.parentElement.parentElement.firstElementChild.getBoundingClientRect(), to = one.getBoundingClientRect()
     const looks = (one.dataset.look ? [one] : [...li.querySelectorAll(":scope > .team > li > .card")]).map(c => LINE[c.dataset.look])
     const kind = ["stop", "go", "lost"].find(k => looks.includes(k)) || "idle"
-    const x = to.left - box.left, y = to.top - box.top + (flat ? to.height / 2 : Math.min(to.height / 2, 15)), n = v => v.toFixed(1)
+    const x = to.left - box.left, y = to.top - box.top + (flat ? half(to) : to.height < 52 ? to.height / 2 : 15), n = v => v.toFixed(1)
+    const hop = li.querySelector(":scope > .hop")
+    if (hop) hop.style.top = `${(to.top + half(to) - li.getBoundingClientRect().top).toFixed(1)}px`
     let d
     if (flat) {   // one swing from the middle of the card into the next, and straight where a badge sits on it
-      const x0 = from.right - box.left, y0 = (from.top + from.bottom) / 2 - box.top, end = x - Math.min(li.querySelector(":scope > .hop") ? 36 : 6, (x - x0) * .45), m = (x0 + end) / 2
+      const x0 = from.right - box.left, y0 = from.top + half(from) - box.top, end = x - Math.min(hop ? 36 : 6, (x - x0) * .45), m = (x0 + end) / 2
       gap = x - x0
       d = `M${n(x0)} ${n(y0)}` + (Math.abs(y - y0) < 1 ? `H${n(x)}` : `C${n(m)} ${n(y0)} ${n(m)} ${n(y)} ${n(end)} ${n(y)}H${n(x)}`)
     } else {
@@ -470,7 +480,7 @@ function wires() {
 }
 
 // Side by side as far as there is room, each one onto the shortest column.
-const room = () => Math.max(1, Math.min(3, Math.floor(($("tree").clientWidth + 20) / 380)))
+const room = () => Math.max(1, Math.min(show.details ? 3 : 4, Math.floor(($("tree").clientWidth + 20) / (show.details ? 380 : 310))))
 let columns = 1
 function spread(list) {
   columns = room()
@@ -514,10 +524,10 @@ function computer(m, list) {
 const choose = (what, value) => {
   show[what] = value; kept.set(what, Number(value))
   // Without details every card is small, also one that was unfolded before. A tap unfolds it again.
-  if (show.across && !show.details && (what === "across" || what === "details")) for (const key of [...opened]) if (/^A\d+$/.test(key)) opened.delete(key)
+  if (!show.details && (what === "across" || what === "details")) for (const key of [...opened]) if (/^A\d+$/.test(key)) opened.delete(key)
   drawAgents()
 }
-// The three kinds of cards in the tree from left to right.
+// The three kinds of cards.
 const VIEWS = [["Title", false, false], ["Doing", true, false], ["Details", null, true]]
 function view(doing, details) {
   if (doing != null) { show.doing = doing; kept.set("doing", Number(doing)) }
@@ -526,6 +536,7 @@ function view(doing, details) {
 function turn() {
   const on = !across()
   if (on) half = "agents"
+  if (on && !wide.matches && kept.get("details") == null) show.details = false   // more of the tree fits like that
   choose("across", on)
   settle()
 }
@@ -535,12 +546,12 @@ function drawAgents() {
   const does = state.machines.filter(m => m.jobs.length && !gone(m)).map(m => [at(m.id), jobs(m.jobs)])
   put($("machines"), state.machines.map(m => computer(m, list)), !wide.matches && does.map(d => h("li", { class: "jobs" }, d)))
   const busy = list.filter(a => look(a) === "working").length, flat = across()
-  document.body.toggleAttribute("data-across", flat)
+  document.body.toggleAttribute("data-across", flat); tight()
   put($("filters"), wide.matches && does.length ? h("p", { class: "jobs" }, does) : h("p", null, state.releases.some(r => r.project === pick) ? "" : busy ? `${busy} working` : "Nobody is working"),   // else the tab says it
     h("button", { "aria-pressed": String(show.subagents), "data-key": "show subagents", onclick: () => choose("subagents", !show.subagents) }, icon(show.subagents ? "on" : "off"), "Subagents"),
     h("div", { class: "seg", role: "group", "aria-label": "Show finished agents" }, h("span", null, "Finished"),
       HOURS.map(([n, label]) => h("button", { "aria-pressed": String(show.finished === n), "data-key": `finished ${n}`, onclick: () => choose("finished", n) }, label))),
-    flat && h("div", { class: "seg", role: "group", "aria-label": "What stands on a card" },
+    h("div", { class: "seg", role: "group", "aria-label": "What stands on a card" },
       VIEWS.map(([label, doing, details]) => h("button", { "aria-pressed": String(show.details ? details : !details && doing === show.doing), "data-key": `view ${label}`, onclick: () => view(doing, details) }, label))),
     h("button", { id: "turn", "aria-pressed": String(flat), "data-key": "across", "aria-label": "Tree from left to right", title: flat ? "Back to the list" : "Tree from left to right", onclick: turn }, icon("across")))
   const groups = [...state.projects, OTHER].map(p => [p, roots(list.filter(a => (a.project || "") === p.key))]).filter(([, r]) => r.length).sort((a, b) => b[1].some(awake) - a[1].some(awake))

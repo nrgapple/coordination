@@ -4,7 +4,7 @@ One page that shows what all your coding agents are doing: who works on what, on
 
 ![The page with made-up projects](docs/page.png)
 
-On a wide screen the tree also opens from left to right over the whole page:
+The tree also opens from left to right, on a phone with small cards:
 
 ![The same agents as a tree from left to right](docs/tree.png)
 

@@ -342,6 +342,11 @@ try:
     is_(tool('now', agent='two', text='Hinges')[0].split('. You have no icon')[0], f'ok, you are A{other}. A{one} changes the same, git cannot combine it: src/fence.rs')
     two()
     is_(tool('now', agent='two', text='Hinges')[0], f'ok, you are A{other}')
+    # Whoever says the same again with a little new hears so. What it did is told in full at the end, that is no repetition.
+    tool('now', agent='two', text='The hinges of the gate are cast and painted, next the lock')
+    is_('stood in your last line' in tool('now', agent='two', text='Hinges of the gate cast and painted, the lock is on')[0], True)
+    is_('stood in' in tool('now', agent='two', text='Hinges of the gate cast and painted, the lock is on, all tried', state='done')[0], False)
+    is_('stood in' in tool('now', agent='two', text='Hinges')[0], False)
 
     # Work on branches that is in no release: the same one on two computers once, where somebody works on it, or the longer one.
     def branch(name, ahead, **more):
