@@ -343,6 +343,10 @@ impl Store {
         Ok(())
     }
 
+    pub async fn numbered(&self, n: i32) -> Result<Option<String>, Fault> {
+        Ok(self.db().await?.query_opt("select id from agents where n = $1", &[&n]).await?.map(|r| r.get(0)))
+    }
+
     /// What an agent says it is doing, or what another one ("caller") says for it that sleeps.
     /// Returns the answer for whoever said it. Err is for it to read as well.
     pub async fn now(&self, machine: &str, id: &str, caller: Option<&str>, project: Option<&str>, a: &Value) -> Result<Result<String, String>, Fault> {

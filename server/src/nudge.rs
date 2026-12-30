@@ -77,7 +77,7 @@ impl Store {
     pub async fn stuck(&self, project: &str, n: i64) -> Result<Option<i64>, Fault> {
         let state = self.state().await?;
         let Some(a) = state["agents"].as_array().into_iter().flatten().find(|a| a["n"] == n && a["project"] == project && a["flag"] == "blocked") else { return Ok(None) };
-        let about = json!([{"stuck": n, "id": a["id"], "title": a["title"], "now": a["now"], "detail": a["detail"], "said": a["said"], "went": went(&state, a)}]);
+        let about = json!([{"stuck": n, "title": a["title"], "now": a["now"], "detail": a["detail"], "said": a["said"], "went": went(&state, a)}]);
         Ok(Some(self.ask(project, &about, 0, false, &json!({"nudge": "asked", "stuck": n})).await?))
     }
 
@@ -129,8 +129,8 @@ impl Store {
         if about[0]["stuck"].is_i64() {
             let a = &about[0];
             let word = |k: &str| a[k].as_str().map(|t| if t.ends_with(['.', '?', '!']) { format!(" {t}") } else { format!(" {t}.") }).unwrap_or_default();
-            return Ok(Some(format!("The owner asks about A{} ({}), which says it is stuck:{}{}{}\nIs that still so? If it was answered or settled meanwhile, tell it in its chat, so that it goes on. If nothing of it is open any more, call `now` for it, with me = \"{}\", state = \"done\" and what came of it. If only the owner can decide it, say what. Answer in one line as `detail` of your next `now`. The page shows it to the owner.",
-                a["stuck"], a["title"].as_str().unwrap_or(""), word("now"), word("detail"), word("went"), a["id"].as_str().unwrap_or(""))));
+            return Ok(Some(format!("The owner asks about A{} ({}), which says it is stuck:{}{}{}\nIs that still so? If it was answered or settled meanwhile, tell it in its chat, so that it goes on. If nothing of it is open any more, call `now` for it, with me = \"A{}\", state = \"done\" and what came of it. If only the owner can decide it, say what. Answer in one line as `detail` of your next `now`. The page shows it to the owner.",
+                a["stuck"], a["title"].as_str().unwrap_or(""), word("now"), word("detail"), word("went"), a["stuck"])));
         }
         let left = |b: &Value| if general && b["agent"].is_null() && b["release"].is_null() { ", left alone" } else { "" };
         let list = about.as_array().into_iter().flatten().map(|b| format!("\n- {}{}", plain(b), left(b))).collect::<String>();
@@ -193,7 +193,7 @@ pub async fn asleep(tx: &Transaction<'_>, id: &str) -> Result<String, Fault> {
           and not exists (select 1 from heard h where (h.agent, h.one, h.two) = (me.n, a.n, a.n) and h.at > a.said) order by a.n, i.release desc");
     for r in tx.query(&q, &[&id]).await? {
         let (me, n, issue, version): (i32, i32, i32, i32) = (r.get(0), r.get(1), r.get(2), r.get(3));
-        said += &format!(". A{n} sleeps and still says it is stuck, but #{issue} went live with v{version} since. If that settles it, tell it in its chat");
+        said += &format!(". A{n} sleeps and still says it is stuck, but #{issue} went live with v{version} since. If that settles it, call `now` for it: me = \"A{n}\", state = \"done\" and what came of it. Else tell it in its chat how to go on");
         tx.execute("insert into heard (agent, one, two) values ($1, $2, $2) on conflict (agent, one, two) do update set at = now()", &[&me, &n]).await?;
     }
     Ok(said)

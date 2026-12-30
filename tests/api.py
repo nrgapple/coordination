@@ -460,11 +460,12 @@ try:
     is_('stuck' in on(), False)     # nothing went live since
     subprocess.run(['psql', '-q', database, '-c', "update agents set said = said - interval '1 day' where id = 'gate'"], check=True)
     is_([f'A{g} sleeps and still says it is stuck, but #6 went live with v11 since' in on(who) for who in ('one', 'boss', 'boss')], [False, True, False])
+    is_(tool('now', agent='boss', me='A5000', text='Done', state='done'), ('There is no A5000.', True))
     is_([stuck(1), stuck(5000), stuck(g, 'gazette'), stuck(g)], [404, 404, 404, 200])
     is_([(b['stuck'], b['now'], b['went']) for b in state()['nudges'][0]['about']], [(g, 'Red or green?', '#6 went live with v11 since')])
     said = tool('board', agent='boss')[0]
-    assert f'The owner asks about A{g} (A new gate), which says it is stuck: Red or green? Both fit. #6 went live with v11 since.\nIs that still so?' in said and 'me = "gate", state = "done"' in said, said
-    is_(tool('now', agent='boss', me='gate', text='The gate is red, as the owner said, and live with v11', detail='Nothing is open', state='done'), (f'ok, noted for A{g}', False))
+    assert f'The owner asks about A{g} (A new gate), which says it is stuck: Red or green? Both fit. #6 went live with v11 since.\nIs that still so?' in said and f'me = "A{g}", state = "done"' in said, said
+    is_(tool('now', agent='boss', me=f'A{g}', text='The gate is red, as the owner said, and live with v11', detail='Nothing is open', state='done'), (f'ok, noted for A{g}', False))
     is_([next(a for a in state()['agents'] if a['n'] == g).get('flag'), log(thing=f'A{g}')[0]['who'], 'answer' in state()['nudges'][0], stuck(g)], ['done', 'A1', False, 404])
     tool('now', agent='boss', text='On with v12', detail='It is red. I said so.')
     is_([state()['nudges'][0]['answer'], next(e['text'] for e in log(thing='A1') if e['who'] == 'owner')], ['It is red. I said so.', f'Asks if A{g} is still stuck'])

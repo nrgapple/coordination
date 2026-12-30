@@ -30,7 +30,7 @@ fn tools(machines: &[String]) -> Value {
                 "on": {"enum": machines, "description": "Computer doing the work, if not yours"},
                 "coordinator": {"type": "string", "description": "Only if you are in charge of something others work on: what, e.g. releases. Say it once. Empty = no longer"},
                 "icon": {"type": "string", "description": "Only if asked for: name of the icon, then what you are in 1 to 3 words"},
-                "me": {"type": "string", "description": "A T3 thread id, only if asked for"}
+                "me": {"type": "string", "description": "A T3 thread id or a number like A4, only if asked for"}
             }},
             "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
         },
@@ -149,6 +149,15 @@ pub struct Caller<'a> {
 
 async fn call(store: &Store, who: &Caller<'_>, name: &str, a: &Value) -> Result<Result<String, String>, Fault> {
     let me = a["me"].as_str().filter(|m| !m.is_empty()).or(who.agent);
+    // For somebody else, by the number everybody knows it by.
+    let id = match me.and_then(|m| m.strip_prefix('A')?.parse::<i32>().ok()) {
+        Some(n) => match store.numbered(n).await? {
+            Some(id) => Some(id),
+            None => return Ok(Err(format!("There is no A{n}."))),
+        },
+        None => me.map(str::to_string),
+    };
+    let me = id.as_deref();
     if name == "now" {
         return Ok(match me {
             _ if word(&a["text"]).trim().is_empty() => Err("text is missing.".into()),
@@ -240,7 +249,7 @@ pub async fn answer(store: &Store, site: &str, who: &Caller<'_>, version: Option
                 Ok(t) => (t, false),
                 Err(t) => (t, true),
             };
-            if let Some(id) = p["arguments"]["me"].as_str().filter(|m| !m.is_empty()).or(who.agent) && let Some(question) = store.asks(id).await? {
+            if let Some(id) = who.agent.or(p["arguments"]["me"].as_str().filter(|m| !m.is_empty())) && let Some(question) = store.asks(id).await? {
                 text += &format!("\n{question}");
             }
             json!({"content": [{"type": "text", "text": text}], "isError": wrong})
