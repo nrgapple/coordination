@@ -78,7 +78,10 @@ fn word(v: &Value) -> &str {
 fn release_line(now: i64, r: &Value) -> String {
     let items: Vec<_> = list(&r["items"]).map(|i| {
         let name = i["issue"].as_i64().map_or_else(|| word(&i["title"]).to_string(), |n| format!("#{n}"));
-        if i["state"] == "merged" || i["state"] == "live" { name } else { format!("{name} ({})", word(&i["state"])) }
+        if i["state"] == "merged" || i["state"] == "live" { name } else {
+            let times = i["missed"].as_array().filter(|m| m.len() > 1).map(|m| format!(", missed {} releases", m.len())).unwrap_or_default();
+            format!("{name} ({}{times})", word(&i["state"]))
+        }
     }).collect();
     let note = r["note"].as_str().map(|n| format!(". {n}")).unwrap_or_default();
     format!("v{} {} {}: {}{note}", r["version"], word(&r["phase"]), ago(now, &r["since"]), if items.is_empty() { "empty".into() } else { items.join(", ") })
@@ -105,7 +108,8 @@ fn board(s: &Value, project: Option<&str>, id: Option<&str>) -> Result<String, S
             for i in list(&r["items"]) {
                 let issue = i["issue"].as_i64().map(|n| format!("#{n} ")).unwrap_or_default();
                 let by = i["agent"].as_i64().map(|n| format!(", A{n}")).unwrap_or_default();
-                out += &format!("\n- {issue}{} [{}{by}]", word(&i["title"]), word(&i["state"]));
+                let missed = crate::nudge::missed(i).map(|m| format!(", {m}")).unwrap_or_default();
+                out += &format!("\n- {issue}{} [{}{by}{missed}]", word(&i["title"]), word(&i["state"]));
             }
             return Ok(out);
         }

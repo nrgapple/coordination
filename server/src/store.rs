@@ -447,7 +447,7 @@ impl Store {
             tx.execute("delete from items i using releases r where r.project = $1 and i.project = $1 and r.version = i.release and r.phase <> 'live' and i.release <> $2
                           and (i.issue = $3 or ($3::int is null and i.title = $4))",
                 &[&project, &version, &i.issue, &i.title]).await?;
-            let q = format!("{PUT_ITEM} on conflict {} do update set agent = coalesce(excluded.agent, items.agent),
+            let q = format!("{PUT_ITEM} on conflict {} do update set found = false, agent = coalesce(excluded.agent, items.agent),
                 state = case when items.state = 'merged' then items.state else excluded.state end,
                 title = case when excluded.title like 'Issue %' then items.title else excluded.title end", i.same());
             tx.execute(&q, &[&project, &version, &i.issue, &i.title, &state, &by]).await?;
@@ -546,7 +546,7 @@ async fn remember(tx: &Transaction<'_>, key: &str, value: &str) -> Result<(), Fa
 }
 
 /// Who works on what, without anybody having to report it: from the commits, the issues linked in T3 and what the agents say.
-/// What is being worked on stands in the next release, marked as found. Whatever is in the release gets the name of who made it.
+/// What is being worked on stands in the next release, marked as found, unless somebody planned it for a later one. Whatever is in a release gets the name of who made it.
 async fn hands(tx: &Transaction<'_>, project: &str, next: i32) -> Result<(), Fault> {
     // The commits of whoever puts releases together name everybody's issues, so that word counts last.
     const TOLD: &str = r"with told as (
@@ -557,13 +557,14 @@ async fn hands(tx: &Transaction<'_>, project: &str, next: i32) -> Result<(), Fau
       open as (select value::jsonb as v from meta where key = 'open:' || $1),
       at_work as (select distinct on (issue) issue, n from told where busy and coalesce((select v @> to_jsonb(issue) from open), true) order by issue, leads, how desc, said desc nulls last)";
     let and = |q: &str| format!("{TOLD} {q}");
-    tx.execute(&and("delete from items where project = $1 and release = $2 and found and state = 'working' and issue not in (select issue from at_work)"), &[&project, &next]).await?;
-    tx.execute(&and("update items i set state = 'working', agent = coalesce(i.agent, w.n) from at_work w where i.project = $1 and i.release = $2 and i.issue = w.issue and i.state = 'planned'"), &[&project, &next]).await?;
+    tx.execute(&and("delete from items where project = $1 and release = $2 and found and state = 'working'
+        and (issue not in (select issue from at_work) or issue in (select issue from items where project = $1 and release > $2))"), &[&project, &next]).await?;
+    tx.execute(&and("update items i set state = 'working', agent = coalesce(i.agent, w.n) from at_work w where i.project = $1 and i.release >= $2 and i.issue = w.issue and i.state = 'planned'"), &[&project, &next]).await?;
     tx.execute(&and("insert into items (project, release, issue, title, state, agent, found)
         select $1, $2, issue, coalesce((select left(value::jsonb ->> issue::text, 200) from meta where key = 'titles:' || $1), 'Issue ' || issue), 'working', n, true from at_work w
-        where not exists (select 1 from items i where i.project = $1 and i.release = $2 and i.issue = w.issue) order by issue"), &[&project, &next]).await?;
+        where not exists (select 1 from items i where i.project = $1 and i.release >= $2 and i.issue = w.issue) order by issue"), &[&project, &next]).await?;
     tx.execute(&and("update items i set agent = b.n from (select distinct on (issue) issue, n from told order by issue, leads, how desc, said desc nulls last) b
-        where i.project = $1 and i.release = $2 and i.issue = b.issue and i.agent is null"), &[&project, &next]).await?;
+        where i.project = $1 and i.release >= $2 and i.issue = b.issue and i.agent is null"), &[&project, &next]).await?;
     Ok(())
 }
 

@@ -39,7 +39,7 @@ pub fn state(all: &Value, project: &Value, until: i64) -> Value {
     }).collect();
     let releases: Vec<_> = list(&all["releases"]).filter(|r| &r["project"] == key).map(|r| {
         let mut out = only(r, &["project", "version", "phase", "since", "note", "sha", "live_at", "checks", "tested", "passed"]);
-        out.insert("items".into(), list(&r["items"]).map(|i| only(i, &["issue", "title", "state", "agent", "found"])).collect::<Vec<_>>().into());
+        out.insert("items".into(), list(&r["items"]).map(|i| only(i, &["issue", "title", "state", "agent", "found", "missed"])).collect::<Vec<_>>().into());
         out
     }).collect();
     let branches: Vec<_> = list(&all["branches"]).filter(|b| &b["project"] == key).map(|b| {

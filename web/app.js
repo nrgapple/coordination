@@ -133,7 +133,7 @@ function outline() {
 const plain = s => s.replace(/[[\]]/g, "")
 const machine = id => state.machines.find(m => m.id === id)
 const link = a => guest ? `A${a.n} ${plain(a.title)}` : `A${a.n} [${plain(a.title)}](t3-thread://v2/${machine(a.machine)?.env}/${a.id})`
-const copyRelease = r => [`${project(r.project).name} v${r.version} (${PHASE[r.phase].toLowerCase()})`, ...r.items.map(i => `- ${i.issue ? `#${i.issue} ` : ""}${i.title} (${ITEM[i.state].toLowerCase()}${i.agent ? `, A${i.agent}` : ""})`)].join("\n")
+const copyRelease = r => [`${project(r.project).name} v${r.version} (${PHASE[r.phase].toLowerCase()})`, ...r.items.map(i => `- ${i.issue ? `#${i.issue} ` : ""}${i.title} (${[ITEM[i.state].toLowerCase(), i.agent && `A${i.agent}`, late(i)].filter(Boolean).join(", ")})`)].join("\n")
 
 let hide
 function say(text) {
@@ -751,16 +751,80 @@ const usual = () => {   // how long the checks take: the middle of the last nine
   return t.length ? t[t.length >> 1] / 1000 : 0
 }
 
-function named(r, i) {
-  const repo = project(r.project).repo, text = i.issue ? [h("b", null, `#${i.issue}`), ` ${i.title}`] : i.title
-  return i.issue && repo ? h("a", { href: `https://github.com/${repo}/issues/${i.issue}`, target: "_blank", rel: "noopener" }, text) : text
-}
+const address = i => i.issue && project(pick).repo && `https://github.com/${project(pick).repo}/issues/${i.issue}`
 
-const things = (r, items = r.items) => h("ul", { class: "items" }, items.map(i => h("li", { "data-state": i.state },
-  h("i", { class: "mark", "aria-hidden": "true" }),
-  h("span", { class: "what" }, named(r, i)),
-  i.agent && who(i.agent),
-  r.phase !== "live" && h("small", null, ITEM[i.state]))))
+// ---- pieces of work. The same issue is one piece wherever it stands, in a release or on a branch. A tap picks it, to copy what
+// is known of it for a chat, or to ask about it.
+let pieces = new Map(), of = null, asked = false
+const picked = new Set()
+const call = i => i.issue ? `#${i.issue}` : i.title
+const ready = i => i.state === "ready" || i.state === "merged"
+const late = (i, first = "missed") => i.missed?.length > 0 && !ready(i) && (i.missed.length === 1 ? `${first} v${i.missed[0]}` : `${first} ${i.missed.length} releases since v${i.missed[0]}`)
+function gather() {
+  if (of !== pick) { of = pick; picked.clear(); asked = false }
+  pieces = new Map()
+  // The first one says how it stands: what is still to come, then what is on a branch, then what is live.
+  const add = (key, piece) => pieces.has(key) ? Object.assign(pieces.get(key), { ...piece, ...pieces.get(key) }) : pieces.set(key, piece)
+  const next = list.filter(r => r.phase !== "live").reverse(), live = list.filter(r => r.phase === "live")
+  for (const r of next) for (const i of r.items) add(call(i), { ...i, release: r.version })
+  for (const b of (state.branches || []).filter(b => b.project === pick)) add(b.issues[0] ? `#${b.issues[0]}` : b.name, { issue: b.issues[0], title: b.title || plainly(b), agent: b.agent, branch: b })
+  for (const r of live) for (const i of r.items) { const has = pieces.get(call(i)); has ? (has.live ||= r.version) : add(call(i), { ...i, live: r.version }) }
+  for (const key of picked) if (!pieces.has(key)) picked.delete(key)
+}
+// One line for a chat, with everything somebody needs to know what is meant.
+function about(p) {
+  const a = p.agent && state.agents.find(a => a.n === p.agent), b = p.branch, done = p.release ? ready(p) : !b
+  return `- ${p.issue ? `#${p.issue} ` : ""}${p.title}: ` + [
+    p.release ? `${ITEM[p.state].toLowerCase()} for v${p.release}` : b ? `in no release, ${count(b.ahead, "commit")} on ${b.name}${b.last ? `, the last ${span(now() - b.last)} ago` : ""}` : `live in v${p.live}`,
+    late(p), p.live && !(done && !p.release) && `a part went live with v${p.live}`,
+    a ? `${done || awake(a) ? "" : "nobody at work on it, last "}${link(a)}` : !done && "nobody on it"].filter(Boolean).join(", ")
+}
+function toggle(...keys) {
+  const all = keys.every(k => picked.has(k))
+  for (const k of keys) all ? picked.delete(k) : picked.add(k)
+  asked = false
+  kept.set("picks", 1)
+  drawReleases()
+}
+function piece(key, i, line, more = {}) {
+  const on = picked.has(key), link = address(i)
+  return h("li", { "data-key": `piece ${key}`, "data-state": i.state, "data-picked": on && "", title: more.title, onclick: e => e.target.closest("a, button") || !getSelection().isCollapsed || toggle(key) },
+    h("button", { class: "mark", role: "checkbox", "aria-checked": String(on), "aria-label": `Pick ${i.issue ? `#${i.issue}` : i.title}`, "data-key": `pick ${key}`, onclick: () => toggle(key) }, h("i", null, on && icon("check"))),
+    h("div", { class: "what" }, h("p", null, i.issue && [link ? h("a", { href: link, target: "_blank", rel: "noopener" }, `#${i.issue}`) : h("b", null, `#${i.issue}`), " "], i.title), line && h("p", { class: "facts" }, line)),
+    i.agent && who(i.agent), more.after)
+}
+// How something stands that is not ready: how many releases left without it, and if anybody is on it.
+function standing(i) {
+  const a = i.agent && state.agents.find(a => a.n === i.agent), on = a && awake(a), missed = late(i, "Missed")
+  const how = on ? i.state === "working" ? "In work" : "Planned" : a ? ["Nobody on it ", since(ended(a), "for ")] : "Nobody on it"
+  return [missed && [h("b", { class: "late" }, missed), " · "], how]
+}
+const things = (r, items = r.items) => h("ul", { class: "items" }, items.map(i => piece(call(i), i, r.phase !== "live" && !ready(i) && standing(i))))
+// What keeps missing releases, picked with one tap.
+function stalled(next) {
+  const keys = next.flatMap(r => r.items).filter(i => !ready(i) && i.missed?.length > 1).map(call), all = keys.every(k => picked.has(k))
+  return keys.length > 0 && h("div", { class: "stalled", "data-key": "stalled" }, icon("warn"), h("p", null, `${count(keys.length, "piece keeps", "pieces keep")} missing releases`),
+    h("button", { "data-key": "pick stalled", onclick: () => toggle(...keys) }, all ? "Unpick" : keys.length === 1 ? "Pick it" : `Pick all ${keys.length}`))
+}
+// What can be done with the picked ones. After asking, what became of the question.
+function drawPicked() {
+  const some = [...picked], n = asked && !some.length && nudges().find(n => n.picked)
+  document.body.toggleAttribute("data-picking", half === "releases" && Boolean(some.length || n))
+  const x = close => h("button", { class: "bare", "data-key": "unpick", "aria-label": close, title: close, onclick: () => { picked.clear(); asked = false; drawReleases() } }, icon("x"))
+  const [title, text, sign, here = text] = n ? nudged(n) : []
+  put($("picked"), n ? [icon(sign), h("p", { role: "status" }, h("b", null, title), h("small", null, here)), !n.heard && act(n, " picked"), x("Close")]
+    : some.length && [h("p", null, h("b", null, some.length), " picked"),
+      h("button", { "data-key": "copy picked", onclick: () => copy(`${project(pick).name}:\n${some.map(k => about(pieces.get(k))).join("\n")}`, count(some.length, "piece")) }, icon("copy"), "Copy"),
+      !guest && chief(pick) && h("button", { class: "ask", "data-key": "ask picked", onclick: () => ask(some) }, icon("bell"), "Ask", h("span", null, " the coordinator")), x("Pick nothing")])
+}
+async function ask(some) {
+  if (nudges().some(n => !n.answer)) return say("The last question has no answer yet")
+  const all = some.map(k => pieces.get(k)), was = state.nudges
+  state.nudges = [{ id: 0, project: pick, picked: true, older: 0, made: now(), about: all }]; tapped = performance.now(); picked.clear(); asked = true; draw()
+  const body = { project: pick, picked: all.map(p => p.issue ? { issue: p.issue } : p.branch ? { branch: p.branch.name } : { title: p.title }) }
+  if (!(await tell("POST", "/api/nudge", body)).ok) { state.nudges = was; asked = false; some.forEach(k => picked.add(k)); draw(); return say("The server did not answer. Nobody has been asked") }
+  look_up()
+}
 
 // Each release folds to its first line, and stays as the reader left it. Later ones begin folded.
 const folds = JSON.parse(kept.get("folds") || "{}")
@@ -772,13 +836,14 @@ function release(r, open, inner) {
     kept.set("folds", JSON.stringify(Object.fromEntries(Object.entries(folds).slice(-60))))
     drawReleases()
   }
-  const log = `what v${r.version}`, wait = r.phase === "live" ? since(r.live_at || r.since, "for ") : since(r.since, "for ")
+  const log = `what ${key}`, wait = r.phase === "live" ? since(r.live_at || r.since, "for ") : since(r.since, "for ")
   return h("article", { class: "release", "data-phase": r.phase },
     h("div", { class: "top" },
       h("button", { class: "unfold", "aria-expanded": String(open), "data-key": `fold ${key}`, onclick: turn }, icon("more"), h("h2", null, `v${r.version}`), h("span", null, h("b", null, PHASE[r.phase]), " ", open ? wait : `· ${count(r.items.filter(i => !i.found).length, "change")}`)),
+      open && h("button", { class: "bare", "aria-expanded": String(opened.has(log)), "aria-label": `What happened to v${r.version}`, title: "What happened", "data-key": log, onclick: () => fold(log, drawReleases) }, icon("log")),
       pill(`v${r.version}`, () => copyRelease(r))),
-    open && inner(),
-    open && h("div", { class: "what" }, h("button", { class: "unfold", "aria-expanded": String(opened.has(log)), "data-key": log, onclick: () => fold(log, drawReleases) }, icon("log"), "What happened"), opened.has(log) && timeline(r.project, `v${r.version}`)))
+    open && opened.has(log) && timeline(r.project, `v${r.version}`),
+    open && inner())
 }
 
 // Where its time went, from the moment the one before was live: until the checks began, until they passed, until it was live.
@@ -800,7 +865,9 @@ function bar(parts, title) {
 }
 const spentOn = r => {
   const parts = spent(r), before = parts && list.find(o => o.phase === "live" && o.version < r.version)
-  return parts && bar(parts, `${span(parts.reduce((a, b) => a + b, 0))} ${r.phase === "live" ? "after" : "since"} v${before.version}`)
+  if (!parts) return
+  const title = `${span(parts.reduce((a, b) => a + b, 0))} ${r.phase === "live" ? "after" : "since"} v${before.version}`
+  return parts.filter(s => s >= 1).length > 1 ? bar(parts, title) : h("p", { class: "facts" }, title)
 }
 const middle = list => list.sort((a, b) => a - b)[list.length >> 1]
 function usually(lives) {
@@ -811,14 +878,15 @@ function usually(lives) {
 function coming(r, i) {
   const at = r.phase === "failed" ? 2 : r.phase === "deploying" ? 4 : STEPS.findIndex(([p]) => p === r.phase)
   const sure = r.items.filter(i => !i.found), more = r.items.filter(i => i.found)     // found: nobody promised it for this one
-  const most = usual(), done = sure.filter(i => i.state === "ready" || i.state === "merged").length
+  const most = usual(), done = sure.filter(ready), first = [...sure.filter(i => !ready(i)), ...more].sort((a, b) => !!a.found - !!b.found || (b.missed?.length || 0) - (a.missed?.length || 0))
   const bar = r.phase === "testing" && most > 0 && h("progress", { max: Math.round(most), value: Math.min(Math.round(now() - r.since), Math.round(most)), "data-since": r.since, "aria-label": "Checks" })
   return release(r, i === 0, () => [
     h("ol", { class: "steps" }, STEPS.map(([, label], i) => h("li", { class: i < at ? "past" : i === at ? "here" : null, "aria-current": i === at && "step" }, i === 4 && r.phase === "deploying" ? "Deploying" : label))),
     bar, bar && h("p", { class: "usual" }, `The checks usually take about ${span(Math.round(most / 60) * 60)}.`),
     r.note && h("p", { class: "note" }, r.note),
-    sure.length ? [h("p", { class: "tally" }, `${done} of ${count(sure.length, "change")} ready`), things(r, sure)] : h("p", { class: "empty" }, "Nothing is in it yet."),
-    more.length > 0 && [h("p", { class: "tally" }, `${count(more.length, "more is", "more are")} being worked on, for this release or a later one`), things(r, more)],
+    sure.length ? [h("p", { class: "tally" }, h("span", null, `${done.length} of ${count(sure.length, "change")} ready`), i === 0 && !kept.get("picks") && h("span", null, "Tap to pick")),
+      things(r, [...first.filter(i => !i.found), ...done])] : h("p", { class: "empty" }, "Nothing is in it yet."),
+    more.length > 0 && [h("p", { class: "tally" }, `${count(more.length, "more is", "more are")} in work, for this release or a later one`), things(r, first.filter(i => i.found))],
     r.phase !== "planned" && spentOn(r)])
 }
 
@@ -845,7 +913,7 @@ const plainly = b => {
 // on top until it is put away.
 const chief = key => state.agents.find(a => a.project === key && /release/i.test(a.leads || ""))      // as in nudge.rs
 const nudges = () => (state.nudges || []).filter(n => !pick || n.project === pick)
-const question = general => general ? "What is coming, and when?" : "Why, will it be done, and when?"
+const question = (general, picked) => general ? "What is coming, and when?" : picked ? "How does it stand, will it be done, and when?" : "Why, will it be done, and when?"
 function nudged(n) {
   const a = chief(n.project)
   const all = [...new Set(n.about.map(b => b.issue ? `#${b.issue}` : `“${b.title || plainly(b)}”`))], about = n.general ? "everything not released yet" : all.length > 2 ? `${all.slice(0, 2).join(", ")} and ${all.length - 2} more` : all.join(" and ")
@@ -853,13 +921,13 @@ function nudged(n) {
   if (n.heard) return ["The coordinator was nudged", [since(n.heard, "", " ago"), ` about ${about}. No answer yet`], "check", [since(n.heard, "", " ago"), ". No answer yet"]]
   if (!a) return ["Nudge for the coordinator", "Nobody is in charge of the releases. Whoever takes them over hears it", "clock"]
   const hears = `Goes out ${look(a) === "working" ? "with its next report" : "when it is at work again"}`
-  return ["Nudge for the coordinator", `About ${about}: ${question(n.general)} ${hears}`, "clock", hears]
+  return ["Nudge for the coordinator", `About ${about}: ${question(n.general, n.picked)} ${hears}`, "clock", hears]
 }
 const act = (n, where = "") => n.heard ? h("button", { class: "act", "data-key": `away ${n.id}${where}`, "aria-label": "Put away", title: "Put away", onclick: () => away(n) }, icon("x"))
   : h("button", { class: "act", "data-key": `undo ${n.id}${where}`, disabled: !n.id, onclick: () => unnudge(n) }, "Undo")
 // The button says what it asks. Once tapped it stays where it is and says what became of it.
 function asking(general, left, live, older) {
-  const n = nudges()[0], mine = n && !!n.general === general
+  const n = nudges()[0], mine = n && !n.picked && !!n.general === general
   if (guest || !mine && !chief(pick)) return
   if (mine) {
     const [title, text, sign, here = text] = nudged(n)
@@ -889,7 +957,6 @@ async function away(n) {
   if (!(await tell("POST", "/api/nudge", { seen: n.id })).ok) return say("The server did not answer")
   look_up()
 }
-const topic = b => named({ project: b.project }, { issue: b.issues[0], title: b.title || plainly(b) })
 function branches(next) {
   const all = (state.branches || []).filter(b => b.project === pick), by = b => state.agents.find(a => a.n === b.agent)
   const over = {}     // when an issue went live or was merged. A branch that has moved since is no leftover
@@ -897,25 +964,21 @@ function branches(next) {
   const rank = b => by(b) && awake(by(b)) ? 0 : b.last > now() - 12 * 3600 && b.last > (over[b.issues[0]] || 0) ? 1 : 2, [live, left, old] = [0, 1, 2].map(r => all.filter(b => rank(b) === r))
   if (!all.length) return
   const open = opened.has("branches"), fresh = [...live, ...left], sum = fresh.reduce((n, b) => n + b.ahead, 0), most = Math.max(1, ...live.map(b => b.ahead))
+  const row = (b, line, more) => piece(b.issues[0] ? `#${b.issues[0]}` : b.name, { issue: b.issues[0], title: b.title || plainly(b), agent: b.agent, state: b.agent ? "working" : "planned" }, line, more)
   const short = some => h("ul", { class: "items" }, [...Map.groupBy(some, b => b.issues[0] ?? b.name).values()].map(of => {   // one line for each issue
     const b = of[0], sum = of.reduce((n, b) => n + b.ahead, 0)
-    return h("li", { "data-key": `branch ${b.name}`, title: of.map(b => b.name).join(", ") }, h("span", { class: "what" }, topic(b)),
-      h("small", null, sum ? [count(sum, "commit"), ", ", since(Math.max(...of.map(b => b.last || 0)), "", " ago")] : `${count(b.loose, "file")} not committed`))
+    const on = b.issues[0] && list.filter(r => r.phase !== "live").flatMap(r => r.items).find(i => i.issue === b.issues[0] && i.state === "working")?.agent     // on another branch
+    return row(b, [sum ? [count(sum, "commit"), ", ", since(Math.max(...of.map(b => b.last || 0)), "", " ago")] : `${count(b.loose, "file")} not committed`, on && `. A${on} works on this issue elsewhere`], { title: of.map(b => b.name).join(", ") })
   }))
   return h("section", { class: "release apart", "data-key": "apart" },
     h("h2", null, "Not in a release yet"),
     fresh.length > 0 && h("p", { class: "tally" }, `${count(sum, "commit")} on ${count(fresh.length, "branch", "branches")}, neither live nor in ${next ? `v${next.version}` : "a release"}`),
     asking(true, left, live, old.length),
     live.length > 0 && h("h3", null, "Being worked on"),
-    live.length > 0 && h("ul", { class: "branches" }, live.sort((a, b) => b.ahead - a.ahead).map(b => {
-        const a = by(b)
-        return h("li", { "data-key": `branch ${b.name}`, title: b.name },
-          a?.kind ? sort(a) : h("span", { class: "sort", "data-tone": "none" }, picture("git-branch")),
-          h("p", { class: "what" }, topic(b)), a && who(a.n),
-          h("p", { class: "facts" }, b.ahead ? [h("b", null, count(b.ahead, "commit")), " ", since(b.since, "in "), b.last < now() - 3600 && [", ", since(b.last, "the last ", " ago")]] : h("b", null, "No commit yet"),
-            b.loose > 0 && `, ${count(b.loose, "file")} not committed`, b.behind > 200 && `, ${b.behind} behind main`),
-          svg("svg", { "aria-hidden": "true", class: "much" }, svg("rect", { width: `${Math.max(2, b.ahead / most * 100)}%`, height: "100%" })))
-      })),
+    live.length > 0 && h("ul", { class: "items" }, live.sort((a, b) => b.ahead - a.ahead).map(b => row(b,
+      [b.ahead ? [h("b", null, count(b.ahead, "commit")), " ", since(b.since, "in "), b.last < now() - 3600 && [", ", since(b.last, "the last ", " ago")]] : h("b", null, "No commit yet"),
+        b.loose > 0 && `, ${count(b.loose, "file")} not committed`, b.behind > 200 && `, ${b.behind} behind main`],
+      { title: b.name, after: b.ahead > 0 && svg("svg", { "aria-hidden": "true", class: "much" }, svg("rect", { width: `${Math.max(2, b.ahead / most * 100)}%`, height: "100%" })) }))),
     left.length > 0 && h("div", { class: "left" },
       h("h3", null, "Left alone"), h("p", { class: "tally" }, "Somebody was on it within the last half day, and nobody is now"), short(left), asking(false, left, [], old.length)),
     old.length > 0 && h("div", { class: "older" },
@@ -925,15 +988,17 @@ function branches(next) {
 
 function drawReleases() {
   list = state.releases.filter(r => r.project === pick)
+  gather()
   const next = list.filter(r => r.phase !== "live").sort((a, b) => a.version - b.version)
   const [live, ...old] = list.filter(r => r.phase === "live")
   const some = opened.has("history") ? old : old.slice(0, 12)
   put($("releases"),
-    h("div", { class: "current" }, next.map(coming), branches(next[0]),
+    h("div", { class: "current" }, stalled(next), next.map(coming), branches(next[0]),
       live && release(live, true, () => [live.note && h("p", { class: "note" }, live.note), live.items.length > 0 && things(live), spentOn(live)])),
     old.length > 0 && h("div", { class: "history" }, h("h2", null, "Earlier releases"), usually([live, ...old]),
       [...Map.groupBy(some, r => day(r.live_at || r.since))].map(([name, list]) => [h("h3", null, name), h("ol", null, list.map(past))]),
       some.length < old.length && h("button", { "data-key": "history", onclick: () => fold("history", drawReleases) }, `Show ${old.length - some.length} more`)))
+  drawPicked()
   document.body.toggleAttribute("data-releases", list.length > 0)
   kept.set("releases", Number(list.length > 0))
   const first = next[0]

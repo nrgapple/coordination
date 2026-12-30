@@ -14,6 +14,7 @@ setTimeout(() => (async () => {
     Object.defineProperty(navigator, "clipboard", { value: { writeText: async t => { copied.push(t) } }, configurable: true })
     await go("#A4 > .card > .pill"); await go('[data-key="A5"]'); await wait(50); out.log = all("#A5 .more .log li").length; out.ids = all(".ids").length; out.by = q("#A5 .more .facts:last-of-type").textContent.split(",")[0]
     out.links = all("#page a[href^=http]").length; location.hash = "orchard/releases"; await wait(40); out.releases = !!q("#releases").offsetParent + " " + all(".release").length + " " + !!q('[data-key="nudge"]')
+    await go('[data-key="pick stalled"]'); await go('[data-key="copy picked"]'); out.picks = [q("#picked").innerText.replace(/\s+/g, " "), !!q('[data-key="ask picked"]'), copied.at(-1)]; await go('[data-key="unpick"]')
     out.sideways = document.documentElement.scrollWidth - innerWidth; out.kept = Object.keys(CHOSEN).every(k => k.startsWith("guest ")); out.words = /Gazette|Recipes/.test(document.body.innerText)
     document.body.textContent = "RESULT " + JSON.stringify(out, null, 1) + JSON.stringify(copied) + " END"
     return
@@ -56,7 +57,7 @@ setTimeout(() => (async () => {
   location.hash = "orchard/releases"; await wait(40); await go('[data-key="v52"]'); await wait(50); out.history = !!q(".inside .log")
   out.spent = all(".spent").map(e => [e.querySelector("p").textContent, [...e.querySelectorAll("li")].map(l => l.textContent).join(", "), Math.round([...e.querySelectorAll("rect")].reduce((n, r) => n + r.getBoundingClientRect().width, 0) - e.querySelector("svg").getBoundingClientRect().width)].join(" | "))
   // Work in no release: the longest first, the old ones behind one line.
-  const rows = () => all(".branches > li").map(e => [e.querySelector(".what").textContent, e.querySelector(".who")?.textContent, e.querySelector(".facts").textContent, Math.round(parseFloat(e.querySelector("rect").getAttribute("width")))].join(" | "))
+  const rows = () => all(".apart > .items > li").map(e => [e.querySelector(".what").textContent, e.querySelector(".who")?.textContent, e.querySelector(".facts").textContent, Math.round(parseFloat(e.querySelector("rect")?.getAttribute("width")))].join(" | "))
   out.apart = [q(".apart .tally").textContent, ...rows(), ...all(".left li").map(e => e.textContent), q(".older button").textContent, all(".older li").length]
   await go('[data-key="branches"]'); out.older = all(".older li").map(e => e.textContent); await go('[data-key="branches"]')
   out.found = all(".release .tally").map(e => `${e.textContent}: ${e.nextSibling.children.length}`)
@@ -120,7 +121,16 @@ setTimeout(() => (async () => {
   await tap('[data-key="nudge"]'); out.offers = !!q('[data-key="nudge"]'); await wait(650); await tap('[data-key="undo 7"]'); await tap('[data-key="nudge"]'); await wait(650)
   Object.assign(FIXTURE.nudges[0], { agent: 5, heard: FIXTURE.now - 60 }); await tap('[data-key="undo 7"]'); out.late = q("#toast").textContent; out.here.push(here())
   FIXTURE.nudges[0].answer = "Both come with the next one. ".repeat(6); await look_up(); out.here.push(here()); const low = q("#needs .ask").offsetHeight; await tap('[data-key="read 7"]'); out.unfolds = q("#needs .ask").offsetHeight > low || innerWidth > 1200
-  await tap('[data-key="away 7"]'); out.nudged = NUDGED; location.hash = "orchard"; await wait(40)
+  await tap('[data-key="away 7"]')
+  // Picking: a tap anywhere on the row but on its links, the same piece in both lists, what goes into a chat, and the question about it.
+  const bar = () => { const b = q("#picked"), r = b.getBoundingClientRect(); return b.offsetParent || r.height ? `${b.innerText.replace(/\s+/g, " ").trim()} ${r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight && [...b.children].every(e => e.scrollWidth <= e.clientWidth + 1 && e.getBoundingClientRect().right <= r.right)}` : "none" }
+  const marked = () => all("[data-picked]").map(e => e.dataset.key.slice(6)).join()
+  for (const v of [55, 54]) if (q(`[data-key="fold orchard v${v}"]`).getAttribute("aria-expanded") === "false") await go(`[data-key="fold orchard v${v}"]`)
+  out.picks = [bar()]; const step = async x => { await go(x); out.picks.push(`${marked()} | ${bar()}`) }
+  await step('[data-key="pick stalled"]'); await step('[data-key="piece #60"] .what'); await step('.apart [data-key="piece #31"] .mark'); q('[data-key="piece #60"] a').addEventListener("click", e => e.preventDefault()); await step('[data-key="piece #60"] a')
+  await go('[data-key="copy picked"]'); out.picks.push(q("#toast").textContent); await step('[data-key="ask picked"]'); await wait(40); out.picks.push(bar(), banner(), here().join(" / "))
+  await wait(650); await step('[data-key="undo 7 picked"]'); await wait(40); await step('[data-key="pick #31"]'); await step('[data-key="unpick"]')
+  out.lines1 = all(".items [data-state=merged], .items [data-state=ready], .items [data-state=live]").every(e => e.offsetHeight <= 38); out.nudged = NUDGED; location.hash = "orchard"; await wait(40)
   // Whoever has heard of a shared file needs no reader, only the sign stays.
   const clash = FIXTURE.machines[0].clashes[0], warn = () => (q("#needs .warn")?.textContent || "none") + " " + all(".clash").length
   out.knows = [warn()]; for (const told of [[3], [3, 5], [8]]) { clash.told = told; await look_up(); out.knows.push(warn()) }

@@ -226,6 +226,9 @@ try:
         watch(release=dict(live=[v10, v11], candidate=None, ready=[]))
     is_([release(11)['phase'], names(11)], ['live', {2: 'live', 6: 'live'}])
     is_(names(12), {3: 'planned', 'Loose end': 'planned', 9: 'planned'})
+    # Which releases went out without it: the one it stood in, not the later one it was taken out of before.
+    missed = lambda v: {i.get('issue', i['title']): i.get('missed') for i in release(v)['items']}
+    is_([missed(12), missed(11)], [{3: [11], 'Loose end': [11], 9: [11]}, {2: None, 6: None}])
     steps = [e['text'].split('. ')[0] for e in log('orchard', 'v11') if e['kind'] == 'release'][::-1]
     is_(steps, ['Planned', 'In testing', 'Note: Waiting for the park', 'Being combined', 'Checks passed', 'Deploying', 'Live'])
     told = [e['text'] for e in log('orchard', 'v11')]
@@ -268,7 +271,17 @@ try:
     watch(work=[], release=dict(live=[], candidate=None, ready=[]))
     is_(work(), {3: ('planned', n, None), 9: ('working', n, None), 70: ('planned', n, None), 6: ('planned', n, None)})
     assert 'Nobody works on it any more: #71 Issue 71' in [e['text'] for e in log('orchard', 'v12')]
-    tool('release', drop=[6, 70])
+    # What was planned stays when nobody is at work on it, and what was planned for a later release is not in the next one as well.
+    look()
+    is_([work()[86][2], tool('release', add=[dict(issue=86)])[1], tool('release', version=13, add=[dict(issue=70)])[1]], [True, False, False])
+    look()
+    is_([work()[86], 70 in work(), release(13)['items']], [('working', n, None), False, [dict(issue=70, title='Seventy', state='working', agent=n, missed=[12])]])
+    tool('now', agent='kid', text='That is all', state='done')
+    watch(work=[], release=dict(live=[], candidate=None, ready=[]))
+    is_([86 in work(), 71 in work()], [True, False])
+    assert '#9 (working)' in tool('board')[0] and '#70 Seventy [working, A' + str(n) + ', missed v12]' in tool('board', id='v13')[0], tool('board', id='v13')[0]
+    tool('release', version=13, drop=[70])
+    tool('release', drop=[6, 86])
     is_([release(11)['tested'], release(11)['passed'] >= release(11)['tested'], release(11)['live_at'], release(10)['passed']], [round(t - 100), True, round(t), round(t - 5010)])
 
     text, wrong = tool('board')
@@ -401,6 +414,15 @@ try:
     assert f'The owner wants an update on the work that is not released yet:\n- #70 Seventy (feat/lamps-70, 4 commits), A{n} is on it\n- well (3 commits), left alone\nBesides there is 1 older branch.' in said, said
     tool('now', agent='boss', text='On with v12', detail='The lamps are nearly done.')
     is_([state()['nudges'][0]['answer'], next(e['text'] for e in log(thing='A1') if e['who'] == 'owner')], ['The lamps are nearly done.', f'Asks what is coming and when, of what is not released yet: #70 Seventy (feat/lamps-70, 4 commits), A{n} is on it, well (3 commits)'])
+    # Or about pieces the owner picked: what stands in a release with how often it was left out, else its branch.
+    pick = lambda *some, project='orchard': http('/api/nudge', dict(project=project, picked=some), Cookie=cookie, **J)[0]
+    is_([pick(), pick(dict(issue=5000), dict(branch='nothing'), dict(title='Nine')), pick(dict(issue=9), project='nowhere')], [404, 404, 404])
+    is_(pick(dict(title='Loose end'), dict(issue=70), dict(branch='well'), dict(issue=2)), 200)
+    is_([(b.get('release'), b.get('issue'), b.get('title'), b.get('name')) for b in state()['nudges'][0]['about']], [(12, None, 'Loose end', None), (None, 70, 'Seventy', 'feat/lamps-70'), (None, None, None, 'well'), (11, 2, 'Two, as on GitHub', None)])
+    is_([state()['nudges'][0].get(k) for k in ('picked', 'general')], [True, None])
+    said = tool('board')[0]
+    assert 'The owner asks about these pieces of work:\n- Loose end (planned for v12, missed v11, A' + str(kid['n']) + ')\n- #70 Seventy (feat/lamps-70, 4 commits), A' in said and '#2 Two, as on GitHub (live with v11' in said and 'why is it not done yet' in said, said
+    assert 'Asks how this stands' in next(e['text'] for e in log(thing='A1') if e['who'] == 'owner')
     ask()     # and one that waits while a guest looks
 
     # An icon shows what kind of agent somebody is for now: by its title, what it says and its files, or the nearest one of the library.

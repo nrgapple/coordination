@@ -63,9 +63,9 @@ def evening():
     byn[2]['steps'] = dict(to=t//600 - 5, of=[12, 48, 40, 66, 21, 9])     # says it works, but does nothing
     byn[5]['memory'] = .93
     byn[2]['opener'] = 'an older chat'
-    items = [dict(issue=86, title='Open the hill farm and the river orchard', state='ready', agent=3), dict(issue=102, title='Harvest animations: ladders, baskets and the last hand-made moves', state='working', agent=4),
-             dict(issue=60, title='The dog looks where it is going before it runs', state='merged'), dict(title='Shorter pause between two days', state='planned'),
-             dict(issue=61, title='Rain on three kinds of roof', state='working', agent=1, found=True), dict(issue=15, title='A river that freezes in winter', state='working', agent=3, found=True)]
+    items = [dict(issue=86, title='Open the hill farm and the river orchard', state='ready', agent=3), dict(issue=102, title='Harvest animations: ladders, baskets and the last hand-made moves', state='working', agent=4, missed=[50, 52, 53, 54]),
+             dict(issue=60, title='The dog looks where it is going before it runs', state='merged'), dict(title='Shorter pause between two days', state='planned', missed=[47, 48, 49, 50, 51, 52, 53, 54]),
+             dict(issue=61, title='Rain on three kinds of roof', state='working', agent=1, found=True), dict(issue=15, title='A river that freezes in winter', state='working', agent=3, found=True, missed=[54])]
     live = [dict(project='orchard', version=54 - i, phase='live', since=t - 3600*(1 + i*5), live_at=t - 3600*(1 + i*5), checks=391459 - i*9000, passed=t - 3600*(1 + i*5) - 25 - i*40, sha='996b513042',
                  items=[dict(issue=47 + k, title=['Neighbours come over to help when a storm is on its way', 'The radio says what the weather will be', 'Baskets as large as real ones'][k % 3], state='live') for k in range((i*2 + 3) % 5)]) for i in range(20)]
     return dict(now=t, agents=sorted(agents, key=lambda a: a['n']), projects=[
@@ -144,6 +144,7 @@ const nudging = (url, how) => {{   // as the server does it
   const all = FIXTURE.nudges ||= [], body = how.body && JSON.parse(how.body); NUDGED.push([how.method, url, how.body].filter(Boolean).join(" "))
   if (how.method === "DELETE") return new Response(null, {{status: all[0]?.heard ? 409 : (all.length = 0, 204)}})
   if (body.seen) {{ all.length = 0; return new Response(null, {{status: 204}}) }}
+  if (body.picked) {{ all.push({{id: 7, project: body.project, older: 0, picked: true, made: FIXTURE.now, about: body.picked.map(p => ({{issue: p.issue, title: p.title || p.branch || ""}}))}}); return new Response('{{"id": 7}}') }}
   all.push({{id: 7, project: body.project, older: body.older, general: !!body.working, made: FIXTURE.now, about: FIXTURE.branches.filter(b => [...body.branches, ...body.working || []].includes(b.name)).map(b => ({{name: b.name, issue: b.issues[0], title: b.title, ahead: b.ahead}}))}})
   return new Response('{{"id": 7}}')
 }}

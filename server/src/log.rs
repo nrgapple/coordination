@@ -38,6 +38,7 @@ pub fn tell(e: &Value) -> Option<String> {
             }
             match word(&now["nudge"]) {
                 "asked" if now["general"] == true => said.push(format!("Asks what is coming and when, of what is not released yet: {}", word(&now["about"]))),
+                "asked" if now["picked"] == true => said.push(format!("Asks how this stands, if it will be done and when: {}", word(&now["about"]))),
                 "asked" => said.push(format!("Asks why this is left alone, if it will be done and when: {}", word(&now["about"]))),
                 "undone" => said.push("Took the question back".into()),
                 "heard" => said.push("Has heard the owner's question".into()),

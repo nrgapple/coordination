@@ -111,6 +111,7 @@ create table if not exists nudges (
   gone     timestamptz                                  -- when the owner put it away
 );
 alter table nudges add column if not exists general boolean not null default false;    -- about everything that is not released yet, not only what is left alone
+alter table nudges add column if not exists picked boolean not null default false;     -- about pieces the owner picked
 
 -- Everything that ever changed on the board, by itself through the triggers below. Nothing is taken out of it:
 -- what is removed from the board stays here with what it was, when, and by whom.
@@ -128,6 +129,17 @@ create table if not exists log (
 );
 create index if not exists log_thing on log (thing, id desc);
 create index if not exists log_project on log (project, id desc);
+create index if not exists log_items on log (project, split_part(name, ' ', 1), id) where kind = 'item';
+
+-- Which releases a piece of work stood in and did not go live with, since a part of it last did. Moved on by itself after one was
+-- live, or by whoever plans them. "upto" is where it stands now.
+create or replace function missed(project text, issue int, title text, upto int) returns int[] language sql stable as $$
+  with mine as (select id, who, was, now from log l where l.kind = 'item' and l.project = $1
+                  and split_part(l.name, ' ', 1) = coalesce('#' || $2, split_part($3, ' ', 1)) and ($2 is not null or l.name = $3))
+  select array_agg(distinct v order by v) from (select (was ->> 'release')::int as v from mine
+    where id > coalesce((select max(id) from mine where now ->> 'state' = 'live'), 0) and (was ? 'release' and now ? 'release' or now is null and who like 'A%')) m
+  where v < $4
+$$;
 
 -- noted(KIND, {columns that say nothing or change all the time})
 create or replace function noted() returns trigger language plpgsql as $$

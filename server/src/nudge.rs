@@ -1,4 +1,4 @@
-//! The owner asks whoever is in charge of the releases what comes when of the work that is not released yet, or why some of it is left alone. Nothing can break into an agent's work, so
+//! The owner asks whoever is in charge of the releases what comes when of the work that is not released yet, why some of it is left alone, or how picked pieces stand. Nothing can break into an agent's work, so
 //! the question goes out with the next answer to that agent, whatever it calls, once. Until then the owner can take it back.
 //! And who has been told that two agents change the same file, which goes the same way.
 use crate::{Fault, store::Store};
@@ -8,8 +8,21 @@ use serde_json::{Value, json};
 /// Who that is, in SQL. The page has the same rule.
 const LEADS: &str = "leads ilike '%release%'";
 
-/// "#31 The old well can be used (feat/well-31, 2 commits)", and who is on it.
+/// "missed 5 releases since v164", as the page says it.
+pub fn missed(item: &Value) -> Option<String> {
+    let all = item["missed"].as_array().filter(|m| !m.is_empty())?;
+    Some(if all.len() == 1 { format!("missed v{}", all[0]) } else { format!("missed {} releases since v{}", all.len(), all[0]) })
+}
+
+/// "#31 The old well can be used (feat/well-31, 2 commits)", or "(planned for v12, missed v11)", and who is on it.
 fn plain(b: &Value) -> String {
+    if b["release"].is_i64() {
+        let state = match b["state"].as_str() { Some("live") => "live with", Some("merged") => "merged for", Some("ready") => "ready for", Some("working") => "in work for", _ => "planned for" };
+        let issue = b["issue"].as_i64().map(|n| format!("#{n} ")).unwrap_or_default();
+        let late = missed(b).map(|m| format!(", {m}")).unwrap_or_default();
+        let by = b["agent"].as_i64().map(|n| format!(", A{n}")).unwrap_or_default();
+        return format!("{issue}{} ({state} v{}{late}{by})", b["title"].as_str().unwrap_or(""), b["release"]);
+    }
     let (name, title) = (b["name"].as_str().unwrap_or(""), b["title"].as_str());
     let commits = match b["ahead"].as_i64() { Some(1) => "1 commit".into(), Some(n) if n > 1 => format!("{n} commits"), _ => "nothing committed".to_string() };
     let on = b["agent"].as_i64().map_or(String::new(), |n| format!(", A{n} is on it"));
@@ -22,14 +35,28 @@ fn plain(b: &Value) -> String {
 
 impl Store {
     /// Asks why these branches of a project are left alone, or for an update if there is a list of those somebody works on.
+    /// "picked" is any of them and of what stands in a release, each as {issue}, {title} or {branch}.
     /// None: there are none of these names.
-    pub async fn nudge(&self, project: &str, alone: &Value, working: &Value, older: i32) -> Result<Option<i64>, Fault> {
+    pub async fn nudge(&self, project: &str, alone: &Value, working: &Value, picked: &Value, older: i32) -> Result<Option<i64>, Fault> {
         let state = self.state().await?;
         let general = working.is_array();
         let named = |names: &Value, on: bool| state["branches"].as_array().into_iter().flatten()
             .filter(|b| b["project"] == project && names.as_array().is_some_and(|n| n.contains(&b["name"])))
             .map(|b| json!({"name": b["name"], "issue": b["issues"][0], "title": b["title"], "ahead": b["ahead"], "agent": if on { b["agent"].clone() } else { Value::Null }})).collect::<Vec<_>>();
-        let mut about = [named(working, true), named(alone, false)].concat();
+        // The one that is still to come before one that is live, and the branch of an issue only if no release has it.
+        let piece = |p: &Value| {
+            let releases = || state["releases"].as_array().into_iter().flatten().filter(|r| r["project"] == project);
+            let of = |r: &Value| r["items"].as_array().into_iter().flatten().find(|i| if p["issue"].is_i64() { i["issue"] == p["issue"] } else { p["title"].is_string() && i["issue"].is_null() && i["title"] == p["title"] })
+                .map(|i| json!({"release": r["version"], "issue": i["issue"], "title": i["title"], "state": i["state"], "missed": i["missed"], "agent": i["agent"]}));
+            let branch = || state["branches"].as_array().into_iter().flatten()
+                .find(|b| b["project"] == project && if p["issue"].is_i64() { b["issues"][0] == p["issue"] } else { p["branch"].is_string() && b["name"] == p["branch"] })
+                .and_then(|b| named(&json!([b["name"]]), true).pop());
+            releases().filter(|r| r["phase"] != "live").filter_map(of).last().or_else(branch).or_else(|| releases().find_map(of))
+        };
+        let mut about = match picked.as_array() {
+            Some(some) => some.iter().take(30).filter_map(piece).collect(),
+            None => [named(working, true), named(alone, false)].concat(),
+        };
         about.truncate(30);
         if about.is_empty() && !(general && older > 0 && state["projects"].as_array().is_some_and(|p| p.iter().any(|p| p["key"] == project))) {
             return Ok(None);
@@ -40,8 +67,8 @@ impl Store {
         // One at a time. What has been asked before is put away.
         tx.execute("delete from nudges where project = $1 and heard is null", &[&project]).await?;
         tx.execute("update nudges set gone = now() where project = $1 and gone is null", &[&project]).await?;
-        let id = tx.query_one("insert into nudges (project, about, older, general) values ($1, $2, $3, $4) returning id", &[&project, &json!(about), &older, &general]).await?.get(0);
-        write(&tx, project, None, "owner", &json!({"nudge": "asked", "about": words, "general": general})).await?;
+        let id = tx.query_one("insert into nudges (project, about, older, general, picked) values ($1, $2, $3, $4, $5) returning id", &[&project, &json!(about), &older, &general, &picked.is_array()]).await?.get(0);
+        write(&tx, project, None, "owner", &json!({"nudge": "asked", "about": words, "general": general, "picked": picked.is_array()})).await?;
         tx.commit().await?;
         self.changed();
         Ok(Some(id))
@@ -67,7 +94,7 @@ impl Store {
     /// What goes out with an answer to this agent.
     pub async fn asks(&self, id: &str) -> Result<Option<String>, Fault> {
         let mut db = self.db().await?;
-        let q = format!("update nudges set agent = a.n, heard = now() from agents a where a.id = $1 and a.{LEADS} and nudges.project = a.project and heard is null returning about, older, nudges.project, a.n, general");
+        let q = format!("update nudges set agent = a.n, heard = now() from agents a where a.id = $1 and a.{LEADS} and nudges.project = a.project and heard is null returning about, older, nudges.project, a.n, general, picked");
         // Almost always there is nothing, and then nothing is written.
         if db.query_opt("select 1 from nudges join agents a using (project) where a.id = $1 and heard is null", &[&id]).await?.is_none() {
             return Ok(None);
@@ -78,12 +105,14 @@ impl Store {
         write(&tx, &project, Some(n), &format!("A{n}"), &json!({"nudge": "heard"})).await?;
         tx.commit().await?;
         self.changed();
-        let general: bool = r.get(4);
+        let (general, picked): (bool, bool) = (r.get(4), r.get(5));
         let left = |b: &Value| if general && b["agent"].is_null() { ", left alone" } else { "" };
         let list = about.as_array().into_iter().flatten().map(|b| format!("\n- {}{}", plain(b), left(b))).collect::<String>();
         let more = if older > 0 { format!("\nBesides there {}.", if older == 1 { "is 1 older branch".into() } else { format!("are {older} older branches") }) } else { String::new() };
         let (asks, first) = if general {
             ("wants an update on the work that is not released yet:", "how does it stand")
+        } else if picked {
+            ("asks about these pieces of work:", "how does it stand, and why is it not done yet")
         } else {
             ("asks about work that is left alone, with nobody on it and in no release:", "why is it left alone")
         };
@@ -135,4 +164,7 @@ fn says_what_is_left_alone() {
     assert_eq!(plain(&json!({"name": "feat/well-31", "issue": 31, "title": "The old well", "ahead": 2})), "#31 The old well (feat/well-31, 2 commits)");
     assert_eq!(plain(&json!({"name": "try/kites", "issue": null, "title": null, "ahead": 0})), "try/kites (nothing committed)");
     assert_eq!(plain(&json!({"name": "feat/lamps-70", "issue": 70, "title": null, "ahead": 1, "agent": 4})), "#70 (feat/lamps-70, 1 commit), A4 is on it");
+    let late = json!({"release": 12, "issue": 9, "title": "Nine", "state": "planned", "missed": [9, 11], "agent": 4});
+    assert_eq!(plain(&late), "#9 Nine (planned for v12, missed 2 releases since v9, A4)");
+    assert_eq!(plain(&json!({"release": 12, "issue": null, "title": "Loose end", "state": "working", "missed": [11]})), "Loose end (in work for v12, missed v11)");
 }
